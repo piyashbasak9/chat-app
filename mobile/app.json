@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "Spark",
+    "slug": "spark",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "supportsTablet": false,
+      "infoPlist": { "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true } }
+    },
+    "android": {
+      "permissions": ["RECORD_AUDIO", "CAMERA"]
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-notifications",
+      ["expo-image-picker", { "photosPermission": "Spark needs your photos to fill your album and send pictures.", "cameraPermission": "Spark needs the camera to take pictures." }],
+      ["expo-audio", { "microphonePermission": "Spark needs the microphone to record voice messages." }]
+    ]
+  }
+}

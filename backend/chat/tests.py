@@ -1,0 +1,112 @@
+import io
+
+from django.core import mail
+from django.core.cache import cache
+from django.core.files.uploadedfile import SimpleUploadedFile
+from django.test import override_settings
+from PIL import Image
+from rest_framework.test import APITestCase
+
+from accounts.models import User
+
+
+def png():
+    buf = io.BytesIO()
+    Image.new("RGB", (4, 4), "gray").save(buf, "PNG")
+    return SimpleUploadedFile("a.png", buf.getvalue(), content_type="image/png")
+
+
+@override_settings(
+    MEDIA_ROOT="/tmp/spark-test-media",
+)
+class AppFlowTests(APITestCase):
+    def setUp(self):
+        cache.clear()  # forget login throttle counts between tests
+
+    def register(self, email, password="secret-pass-1"):
+        self.client.post("/api/auth/register/", {"email": email, "password": password})
+        code = mail.outbox[-1].subject.split(": ")[1]
+        res = self.client.post("/api/auth/verify/", {"email": email, "code": code})
+        self.assertEqual(res.status_code, 200)
+        return res.data["token"]
+
+    def login_as(self, token):
+        self.client.credentials(HTTP_AUTHORIZATION=f"Token {token}")
+
+    def test_registration_needs_email_code_then_login_works(self):
+        self.client.post("/api/auth/register/", {"email": "A@x.com", "password": "secret-pass-1"})
+        res = self.client.post("/api/auth/login/", {"email": "a@x.com", "password": "secret-pass-1"})
+        self.assertEqual(res.status_code, 403)  # not verified yet
+        bad = self.client.post("/api/auth/verify/", {"email": "a@x.com", "code": "000000"})
+        self.assertEqual(bad.status_code, 400)
+        self.register("a@x.com")
+        res = self.client.post("/api/auth/login/", {"email": "a@x.com", "password": "secret-pass-1"})
+        self.assertEqual(res.status_code, 200)
+        self.assertIn("token", res.data)
+
+    def test_forgot_and_reset_password(self):
+        self.register("a@x.com")
+        self.client.post("/api/auth/forgot-password/", {"email": "a@x.com"})
+        code = mail.outbox[-1].subject.split(": ")[1]
+        res = self.client.post("/api/auth/reset-password/", {"email": "a@x.com", "code": code, "password": "brand-new-pass"})
+        self.assertEqual(res.status_code, 200)
+        res = self.client.post("/api/auth/login/", {"email": "a@x.com", "password": "brand-new-pass"})
+        self.assertEqual(res.status_code, 200)
+        # unknown emails get the same answer (no account leak)
+        self.assertEqual(self.client.post("/api/auth/forgot-password/", {"email": "no@x.com"}).status_code, 200)
+
+    def test_profile_album_and_user_list_filters(self):
+        t1 = self.register("a@x.com")
+        t2 = self.register("b@x.com")
+        self.login_as(t2)
+        self.client.patch("/api/me/", {"name": "Bella", "age": 25, "gender": "female", "notes": "secret"})
+        self.assertEqual(self.client.post("/api/me/photos/", {"image": png()}, format="multipart").status_code, 201)
+        self.login_as(t1)
+        self.assertEqual(self.client.patch("/api/me/", {"age": 15}).status_code, 400)
+        self.client.patch("/api/me/", {"name": "Adam", "age": 30, "gender": "male"})
+
+        users = self.client.get("/api/users/").data
+        self.assertEqual([u["name"] for u in users], ["Bella"])  # not myself
+        self.assertNotIn("notes", users[0])
+        self.assertNotIn("email", users[0])
+        self.assertEqual(len(users[0]["photos"]), 1)
+        self.assertEqual(len(self.client.get("/api/users/?gender=male").data), 0)
+        self.assertEqual(len(self.client.get("/api/users/?min_age=20&max_age=26&online=1").data), 1)
+        self.assertEqual(len(self.client.get("/api/users/?search=bel").data), 1)
+
+    def test_chat_send_read_search_and_privacy(self):
+        t1 = self.register("a@x.com")
+        t2 = self.register("b@x.com")
+        t3 = self.register("c@x.com")
+        for t, name in ((t1, "Adam"), (t2, "Bella"), (t3, "Cara")):
+            self.login_as(t)
+            self.client.patch("/api/me/", {"name": name})
+        b = User.objects.get(email="b@x.com")
+
+        self.login_as(t1)
+        chat = self.client.post("/api/conversations/", {"user_id": b.id}).data
+        self.assertEqual(self.client.get("/api/conversations/").data, [])  # empty chats are hidden
+        self.assertEqual(self.client.post("/api/conversations/", {"user_id": b.id}).data["id"], chat["id"])
+        url = f"/api/conversations/{chat['id']}/messages/"
+        self.assertEqual(self.client.post(url, {"text": "  "}).status_code, 400)
+        self.client.post(url, {"text": "hello 😀"})
+        self.client.post(url, {"image": png()}, format="multipart")
+        self.client.post(url, {"audio": SimpleUploadedFile("v.m4a", b"123", content_type="audio/mp4")}, format="multipart")
+
+        self.login_as(t2)
+        row = self.client.get("/api/conversations/").data[0]
+        self.assertEqual((row["unread"], row["last_message"], row["other"]["name"]), (3, "🎤 Voice message", "Adam"))
+        self.assertEqual(self.client.get("/api/unread-count/").data["unread"], 3)
+        res = self.client.get(url).data
+        self.assertEqual(len(res["messages"]), 3)
+        self.assertEqual(self.client.get("/api/unread-count/").data["unread"], 0)
+        self.assertEqual(len(self.client.get(url + f"?after={res['messages'][1]['id']}").data["messages"]), 1)
+        self.assertEqual(len(self.client.get("/api/conversations/?search=adam").data), 1)
+        self.assertEqual(len(self.client.get("/api/conversations/?search=zzz").data), 0)
+
+        self.login_as(t1)  # sender now sees the read receipt
+        self.assertEqual(self.client.get(url).data["read_up_to"], res["messages"][-1]["id"])
+
+        self.login_as(t3)  # a stranger cannot read or write
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self.client.post(url, {"text": "hi"}).status_code, 404)

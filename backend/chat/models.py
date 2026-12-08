@@ -1,0 +1,46 @@
+from django.conf import settings
+from django.db import models
+from django.db.models import Q
+
+
+class Conversation(models.Model):
+    """A chat between exactly two people. user1 always has the smaller id, so a pair has one conversation."""
+
+    user1 = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    user2 = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    updated_at = models.DateTimeField(auto_now_add=True)  # bumped on every new message
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["user1", "user2"], name="one_chat_per_pair")]
+        ordering = ["-updated_at"]
+
+    @classmethod
+    def for_user(cls, user):
+        return cls.objects.filter(Q(user1=user) | Q(user2=user))
+
+    @classmethod
+    def between(cls, a, b):
+        low, high = sorted([a, b], key=lambda u: u.pk)
+        return cls.objects.get_or_create(user1=low, user2=high)[0]
+
+    def other(self, user):
+        return self.user2 if self.user1_id == user.pk else self.user1
+
+
+class Message(models.Model):
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="messages")
+    sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    text = models.TextField(blank=True)
+    image = models.ImageField(upload_to="chat/images/", null=True, blank=True)
+    audio = models.FileField(upload_to="chat/audio/", null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["id"]
+
+    def preview(self):
+        """Short text for the chat list and for notifications."""
+        if self.text:
+            return self.text[:80]
+        return "📷 Photo" if self.image else "🎤 Voice message"

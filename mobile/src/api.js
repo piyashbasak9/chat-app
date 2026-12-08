@@ -1,0 +1,53 @@
+// The only place that talks to the server. Every screen uses api(...).
+import * as SecureStore from "expo-secure-store";
+import { API_URL } from "./config";
+
+let token = null;
+let onLoggedOut = () => {};
+
+export const setLoggedOutHandler = (fn) => (onLoggedOut = fn);
+
+export async function loadToken() {
+  token = await SecureStore.getItemAsync("token");
+  return token;
+}
+
+export async function saveToken(newToken) {
+  token = newToken;
+  if (newToken) await SecureStore.setItemAsync("token", newToken);
+  else await SecureStore.deleteItemAsync("token");
+}
+
+// Turns {"age": ["Too young"]} into "Too young".
+function errorText(data) {
+  if (data.detail) return data.detail;
+  const first = Object.values(data)[0];
+  return (Array.isArray(first) ? first[0] : first) || "Something went wrong.";
+}
+
+// api("/me/", { method: "PATCH", body: {...} })   JSON
+// api("/me/photos/", { method: "POST", form })     file upload (FormData)
+export async function api(path, { method = "GET", body, form } = {}) {
+  const headers = {};
+  if (token) headers.Authorization = `Token ${token}`;
+  if (body) headers["Content-Type"] = "application/json";
+
+  let res;
+  try {
+    res = await fetch(`${API_URL}/api${path}`, { method, headers, body: form || (body ? JSON.stringify(body) : undefined) });
+  } catch {
+    throw new Error("Can't reach the server. Check your internet connection.");
+  }
+  if (res.status === 204) return null;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    if (res.status === 401 && token) onLoggedOut(); // token no longer valid
+    throw new Error(errorText(data));
+  }
+  return data;
+}
+
+// Builds the object React Native needs to upload a picked file.
+export function fileFromUri(uri, fallbackName, type) {
+  return { uri, name: uri.split("/").pop() || fallbackName, type };
+}

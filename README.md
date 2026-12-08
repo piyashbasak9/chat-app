@@ -1,0 +1,62 @@
+# Spark — a simple dating chat app
+
+Django REST backend + React Native (Expo) app. Phase 1 keeps everything deliberately simple.
+
+```
+backend/   Django + Django REST Framework + SQLite
+  accounts/  users, login, email codes, profile, album, people list
+  chat/      conversations, messages (text / image / voice), push notifications
+mobile/    Expo app (React Native)
+  src/screens/  one file per page   ·   src/api.js  the only code that calls the server
+```
+
+## Run the backend
+
+```bash
+cd backend
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python manage.py migrate
+.venv/bin/python manage.py runserver 0.0.0.0:8000
+```
+
+Verification and reset codes are **printed in this terminal** in development (no email setup needed).
+For real emails set `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`.
+Run the tests with `.venv/bin/python manage.py test`.
+Admin panel: `manage.py createsuperuser`, then `/admin/`.
+
+## Run the app
+
+1. Edit `mobile/src/config.js` and put your computer's IP address (phone and computer on the same Wi-Fi).
+2. ```bash
+   cd mobile
+   npm install
+   npx expo install --fix     # aligns library versions with your Expo SDK
+   npx expo start
+   ```
+3. Scan the QR code with the Expo Go app.
+
+> **Push notifications:** Expo Go on Android no longer receives remote push. Use a development build
+> (`npx expo run:android` / EAS build). Everything else works in Expo Go. Notifications need a real phone.
+
+## How it works (the simple choices)
+
+| Need | Choice | Why |
+|---|---|---|
+| New messages | App asks the server every 3 s while a chat is open | No websockets / Redis to run. Easy to replace by Django Channels later. |
+| Online status | Every API call updates `last_seen`; online = seen in last 2 min | No extra service. |
+| Notifications | Server calls Expo's free push API when a message is sent | One small file: `chat/push.py`. |
+| Login | DRF token, stored in the phone's secure storage | Simple. |
+| Dark mode | Auto (follows phone) or forced from Profile → Appearance | |
+
+## Pages
+
+Login · Register · Verify code · Forgot/reset password · Chats (search + list) · People (search, gender, age, online filters) ·
+Profile (edit info, avatar, album, theme, log out, delete account) · User profile · Chat (text, emoji, photo, voice, read ticks).
+
+## Added beyond your list
+Resend code, first-login "complete your profile" step, unread badges, read receipts (✓ / ✓✓), last seen,
+full-screen photo viewer, delete account (required by app stores), rate limit on login/code endpoints,
+18+ age check, private notes never shown to others.
+
+## Not in phase 1 (suggested next)
+Block / report users (important for a dating app), web-socket realtime, delete message, typing indicator, likes/matches, photo moderation.

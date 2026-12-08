@@ -1,0 +1,87 @@
+// Another person's profile: picture, bio, interests, album, and a "Message" button.
+import { useEffect, useState } from "react";
+import { Alert, Image, Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { api } from "../api";
+import { Avatar, Button } from "../components/ui";
+import { useTheme } from "../theme";
+import { getErrorMessage, lastSeenText } from "../utils";
+
+export function ImageViewer({ uri, onClose }) {
+  return (
+    <Modal visible={!!uri} transparent animationType="fade" onRequestClose={onClose}>
+      <Pressable onPress={onClose} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.92)", justifyContent: "center" }}>
+        {!!uri && <Image source={{ uri }} resizeMode="contain" style={{ width: "100%", height: "80%" }} />}
+      </Pressable>
+    </Modal>
+  );
+}
+
+export default function UserDetailScreen({ route, navigation }) {
+  const { c } = useTheme();
+  const { width } = useWindowDimensions();
+  const [user, setUser] = useState(null);
+  const [big, setBig] = useState(null);
+  const [opening, setOpening] = useState(false);
+
+  useEffect(() => {
+    api(`/users/${route.params.userId}/`).then(setUser).catch((e) => Alert.alert("Oops", getErrorMessage(e)));
+  }, []);
+
+  if (!user) return <View style={{ flex: 1, backgroundColor: c.bg }} />;
+
+  const message = async () => {
+    setOpening(true);
+    try {
+      const chat = await api("/conversations/", { method: "POST", body: { user_id: user.id } });
+      navigation.navigate("Chat", { conversationId: chat.id, other: chat.other });
+    } catch (e) {
+      Alert.alert("Oops", getErrorMessage(e));
+    }
+    setOpening(false);
+  };
+
+  const tile = (width - 32 - 12) / 3;
+  return (
+    <ScrollView style={{ flex: 1, backgroundColor: c.bg }} contentContainerStyle={{ padding: 16 }}>
+      <View style={{ alignItems: "center", backgroundColor: c.card, borderRadius: 20, padding: 20 }}>
+        <Pressable onPress={() => user.avatar && setBig(user.avatar)}>
+          <Avatar uri={user.avatar} name={user.name} size={120} online={user.is_online} />
+        </Pressable>
+        <Text style={{ color: c.text, fontSize: 24, fontWeight: "700", marginTop: 12 }}>
+          {user.name}
+          {user.age ? `, ${user.age}` : ""}
+        </Text>
+        <Text style={{ color: user.is_online ? c.online : c.subtext, marginTop: 2 }}>{lastSeenText(user.is_online, user.last_seen)}</Text>
+        <Button title="💬  Message" onPress={message} loading={opening} style={{ marginTop: 16, alignSelf: "stretch" }} />
+      </View>
+
+      {!!user.bio && <Section title="About">{user.bio}</Section>}
+      {!!user.interest && <Section title="Interests">{user.interest}</Section>}
+      {!!user.gender && <Section title="Gender">{user.gender[0].toUpperCase() + user.gender.slice(1)}</Section>}
+
+      {user.photos.length > 0 && (
+        <View style={{ marginTop: 18 }}>
+          <Text style={{ color: c.subtext, fontSize: 13, marginBottom: 8 }}>ALBUM</Text>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
+            {user.photos.map((p) => (
+              <Pressable key={p.id} onPress={() => setBig(p.image)}>
+                <Image source={{ uri: p.image }} style={{ width: tile, height: tile, borderRadius: 10, backgroundColor: c.input }} />
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      )}
+      <ImageViewer uri={big} onClose={() => setBig(null)} />
+    </ScrollView>
+  );
+}
+
+function Section({ title, children }) {
+  const { c } = useTheme();
+  return (
+    <View style={{ marginTop: 18 }}>
+      <Text style={{ color: c.subtext, fontSize: 13, marginBottom: 4 }}>{title.toUpperCase()}</Text>
+      <Text style={{ color: c.text, fontSize: 16, lineHeight: 22 }}>{children}</Text>
+    </View>
+  );
+}
