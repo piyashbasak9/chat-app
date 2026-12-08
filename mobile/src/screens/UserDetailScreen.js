@@ -6,6 +6,8 @@ import { Avatar, Button } from "../components/ui";
 import { useTheme } from "../theme";
 import { getErrorMessage, lastSeenText } from "../utils";
 
+const REPORT_REASONS = ["Fake profile", "Spam or scam", "Inappropriate photos", "Harassment or abuse", "Under 18"];
+
 export function ImageViewer({ uri, onClose }) {
   return (
     <Modal visible={!!uri} transparent animationType="fade" onRequestClose={onClose}>
@@ -22,6 +24,7 @@ export default function UserDetailScreen({ route, navigation }) {
   const [user, setUser] = useState(null);
   const [big, setBig] = useState(null);
   const [opening, setOpening] = useState(false);
+  const [reporting, setReporting] = useState(false);
 
   useEffect(() => {
     api(`/users/${route.params.userId}/`).then(setUser).catch((e) => Alert.alert("Oops", getErrorMessage(e)));
@@ -38,6 +41,33 @@ export default function UserDetailScreen({ route, navigation }) {
       Alert.alert("Oops", getErrorMessage(e));
     }
     setOpening(false);
+  };
+
+  const block = () =>
+    Alert.alert(`Block ${user.name}?`, "You won't see each other or be able to message anymore.", [
+      { text: "Cancel", style: "cancel" },
+      {
+        text: "Block",
+        style: "destructive",
+        onPress: async () => {
+          try {
+            await api(`/users/${user.id}/block/`, { method: "POST" });
+            navigation.popToTop();
+          } catch (e) {
+            Alert.alert("Oops", getErrorMessage(e));
+          }
+        },
+      },
+    ]);
+
+  const report = async (reason) => {
+    setReporting(false);
+    try {
+      const res = await api(`/users/${user.id}/report/`, { method: "POST", body: { reason } });
+      Alert.alert("Reported", res.detail);
+    } catch (e) {
+      Alert.alert("Oops", getErrorMessage(e));
+    }
   };
 
   const tile = (width - 32 - 12) / 3;
@@ -71,6 +101,24 @@ export default function UserDetailScreen({ route, navigation }) {
           </View>
         </View>
       )}
+
+      <View style={{ flexDirection: "row", marginTop: 30 }}>
+        <Button title="Report" kind="secondary" onPress={() => setReporting(true)} style={{ flex: 1, marginRight: 8 }} />
+        <Button title="Block" kind="danger" onPress={block} style={{ flex: 1 }} />
+      </View>
+
+      <Modal visible={reporting} transparent animationType="fade" onRequestClose={() => setReporting(false)}>
+        <Pressable onPress={() => setReporting(false)} style={{ flex: 1, backgroundColor: "rgba(0,0,0,0.5)", justifyContent: "center", padding: 30 }}>
+          <View style={{ backgroundColor: c.card, borderRadius: 16, padding: 16 }}>
+            <Text style={{ color: c.text, fontSize: 18, fontWeight: "700", marginBottom: 8 }}>What is the problem?</Text>
+            {REPORT_REASONS.map((reason) => (
+              <Pressable key={reason} onPress={() => report(reason)} style={{ paddingVertical: 12 }}>
+                <Text style={{ color: c.text, fontSize: 16 }}>{reason}</Text>
+              </Pressable>
+            ))}
+          </View>
+        </Pressable>
+      </Modal>
       <ImageViewer uri={big} onClose={() => setBig(null)} />
     </ScrollView>
   );

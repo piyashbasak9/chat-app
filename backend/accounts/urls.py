@@ -16,4 +16,6 @@ urlpatterns = [
     path("me/photos/<int:pk>/", views.MyPhotoDeleteView.as_view()),
     path("users/", views.UserListView.as_view()),
     path("users/<int:pk>/", views.UserDetailView.as_view()),
+    path("users/<int:pk>/block/", views.BlockView.as_view()),
+    path("users/<int:pk>/report/", views.ReportView.as_view()),
 ]

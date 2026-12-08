@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib.auth import authenticate
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
+from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import generics, status
 from rest_framework.authtoken.models import Token
@@ -13,7 +14,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .emails import send_code
-from .models import EmailCode, Photo, User
+from .models import Block, EmailCode, Report, User
 from .serializers import MeSerializer, PhotoSerializer, PublicUserSerializer
 
 
@@ -174,7 +175,8 @@ class UserListView(generics.ListAPIView):
 
     def get_queryset(self):
         q = self.request.query_params
-        users = User.objects.filter(is_verified=True, is_active=True).exclude(name="").exclude(pk=self.request.user.pk)
+        hidden = Block.hidden_ids(self.request.user) | {self.request.user.pk}
+        users = User.objects.filter(is_verified=True, is_active=True).exclude(name="").exclude(pk__in=hidden)
         if q.get("search"):
             users = users.filter(name__icontains=q["search"])
         if q.get("gender") in ("male", "female", "other"):
@@ -191,4 +193,30 @@ class UserListView(generics.ListAPIView):
 
 class UserDetailView(generics.RetrieveAPIView):
     serializer_class = PublicUserSerializer
-    queryset = User.objects.filter(is_verified=True, is_active=True)
+
+    def get_queryset(self):
+        return User.objects.filter(is_verified=True, is_active=True).exclude(pk__in=Block.hidden_ids(self.request.user))
+
+
+class BlockView(APIView):
+    """POST blocks the user, DELETE unblocks."""
+
+    def post(self, request, pk):
+        other = get_object_or_404(User, pk=pk)
+        if other != request.user:
+            Block.objects.get_or_create(blocker=request.user, blocked=other)
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    def delete(self, request, pk):
+        Block.objects.filter(blocker=request.user, blocked_id=pk).delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class ReportView(APIView):
+    def post(self, request, pk):
+        other = get_object_or_404(User, pk=pk)
+        reason = str(request.data.get("reason", "")).strip()[:300]
+        if not reason:
+            return bad("Please tell us what happened.")
+        Report.objects.create(reporter=request.user, reported=other, reason=reason)
+        return Response({"detail": "Thank you. We will review this report."}, status=status.HTTP_201_CREATED)

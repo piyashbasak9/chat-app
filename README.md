@@ -19,6 +19,8 @@ python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
 .venv/bin/python manage.py runserver 0.0.0.0:8000
 ```
 
+Optional: `.venv/bin/python manage.py seed_demo` adds demo users (`anna@demo.com`, `ben@demo.com`, ... password `demo12345`).
+
 Verification and reset codes are **printed in this terminal** in development (no email setup needed).
 For real emails set `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`.
 Run the tests with `.venv/bin/python manage.py test`.
@@ -30,7 +32,6 @@ Admin panel: `manage.py createsuperuser`, then `/admin/`.
 2. ```bash
    cd mobile
    npm install
-   npx expo install --fix     # aligns library versions with your Expo SDK
    npx expo start
    ```
 3. Scan the QR code with the Expo Go app.
@@ -51,12 +52,12 @@ Admin panel: `manage.py createsuperuser`, then `/admin/`.
 ## Pages
 
 Login · Register · Verify code · Forgot/reset password · Chats (search + list) · People (search, gender, age, online filters) ·
-Profile (edit info, avatar, album, theme, log out, delete account) · User profile · Chat (text, emoji, photo, voice, read ticks).
+Profile (edit info, avatar, album, theme, log out, delete account) · User profile (message, report, block) · Chat (text, emoji, photo, voice, read ticks).
 
 ## Added beyond your list
-Resend code, first-login "complete your profile" step, unread badges, read receipts (✓ / ✓✓), last seen,
+Block and report users (reports show in the admin panel), resend code, first-login "complete your profile" step, unread badges, read receipts (✓ / ✓✓), last seen,
 full-screen photo viewer, delete account (required by app stores), rate limit on login/code endpoints,
 18+ age check, private notes never shown to others.
 
 ## Not in phase 1 (suggested next)
-Block / report users (important for a dating app), web-socket realtime, delete message, typing indicator, likes/matches, photo moderation.
+Web-socket realtime, delete message, typing indicator, likes/matches, photo moderation.

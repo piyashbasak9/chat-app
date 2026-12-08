@@ -89,3 +89,30 @@ class EmailCode(models.Model):
             return False
         found.delete()
         return True
+
+
+class Block(models.Model):
+    """`blocker` does not want to see or talk to `blocked`. Works in both directions."""
+
+    blocker = models.ForeignKey(User, on_delete=models.CASCADE, related_name="blocks_made")
+    blocked = models.ForeignKey(User, on_delete=models.CASCADE, related_name="blocks_received")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["blocker", "blocked"], name="one_block_per_pair")]
+
+    @classmethod
+    def hidden_ids(cls, user):
+        """Ids of everyone who is blocked by me, or who blocked me."""
+        mine = cls.objects.filter(blocker=user).values_list("blocked_id", flat=True)
+        theirs = cls.objects.filter(blocked=user).values_list("blocker_id", flat=True)
+        return set(mine) | set(theirs)
+
+
+class Report(models.Model):
+    """A complaint about a user. The team reads these in the admin panel."""
+
+    reporter = models.ForeignKey(User, on_delete=models.CASCADE, related_name="reports_made")
+    reported = models.ForeignKey(User, on_delete=models.CASCADE, related_name="reports_received")
+    reason = models.CharField(max_length=300)
+    created_at = models.DateTimeField(auto_now_add=True)

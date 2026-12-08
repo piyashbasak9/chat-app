@@ -110,3 +110,31 @@ class AppFlowTests(APITestCase):
         self.login_as(t3)  # a stranger cannot read or write
         self.assertEqual(self.client.get(url).status_code, 404)
         self.assertEqual(self.client.post(url, {"text": "hi"}).status_code, 404)
+
+    def test_block_hides_both_ways_and_report_is_saved(self):
+        t1, t2 = self.register("a@x.com"), self.register("b@x.com")
+        for t, name in ((t1, "Adam"), (t2, "Bella")):
+            self.login_as(t)
+            self.client.patch("/api/me/", {"name": name})
+        a, b = User.objects.get(email="a@x.com"), User.objects.get(email="b@x.com")
+
+        self.login_as(t1)
+        chat = self.client.post("/api/conversations/", {"user_id": b.id}).data
+        self.client.post(f"/api/conversations/{chat['id']}/messages/", {"text": "hi"})
+        self.assertEqual(self.client.post(f"/api/users/{b.id}/report/", {"reason": ""}).status_code, 400)
+        self.assertEqual(self.client.post(f"/api/users/{b.id}/report/", {"reason": "spam"}).status_code, 201)
+        self.assertEqual(self.client.post(f"/api/users/{b.id}/block/").status_code, 204)
+
+        self.assertEqual(self.client.get("/api/users/").data, [])
+        self.assertEqual(self.client.get(f"/api/users/{b.id}/").status_code, 404)
+        self.assertEqual(self.client.get("/api/conversations/").data, [])
+        self.assertEqual(self.client.post(f"/api/conversations/{chat['id']}/messages/", {"text": "x"}).status_code, 403)
+
+        self.login_as(t2)  # the blocked person is cut off too
+        self.assertEqual(self.client.get("/api/users/").data, [])
+        self.assertEqual(self.client.get("/api/conversations/").data, [])
+        self.assertEqual(self.client.post(f"/api/conversations/{chat['id']}/messages/", {"text": "x"}).status_code, 403)
+
+        self.login_as(t1)  # unblock restores everything
+        self.client.delete(f"/api/users/{b.id}/block/")
+        self.assertEqual(len(self.client.get("/api/users/").data), 1)

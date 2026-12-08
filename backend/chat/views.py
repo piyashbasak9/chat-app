@@ -6,7 +6,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from accounts.models import User
+from accounts.models import Block, User
 
 from .models import Conversation, Message
 from .push import notify
@@ -34,7 +34,8 @@ def conversation_item(conversation, me, request):
 class ConversationListView(APIView):
     def get(self, request):
         """My chats, newest first. ?search= filters by the other person's name."""
-        chats = Conversation.for_user(request.user).filter(messages__isnull=False).distinct()
+        hidden = Block.hidden_ids(request.user)
+        chats = Conversation.for_user(request.user).filter(messages__isnull=False).exclude(user1__in=hidden).exclude(user2__in=hidden).distinct()
         search = request.query_params.get("search", "").strip()
         if search:
             chats = chats.filter(
@@ -48,6 +49,8 @@ class ConversationListView(APIView):
         other = get_object_or_404(User, pk=request.data.get("user_id"), is_verified=True)
         if other == request.user:
             return Response({"detail": "You can't chat with yourself."}, status=status.HTTP_400_BAD_REQUEST)
+        if other.pk in Block.hidden_ids(request.user):
+            return Response({"detail": "You can't chat with this person."}, status=status.HTTP_403_FORBIDDEN)
         chat = Conversation.between(request.user, other)
         return Response(conversation_item(chat, request.user, request))
 
@@ -85,6 +88,8 @@ class MessageListView(APIView):
 
     def post(self, request, pk):
         chat = self.get_chat(request, pk)
+        if chat.other(request.user).pk in Block.hidden_ids(request.user):
+            return Response({"detail": "You can't message this person."}, status=status.HTTP_403_FORBIDDEN)
         text = request.data.get("text", "").strip()
         image, audio = request.FILES.get("image"), request.FILES.get("audio")
         if not (text or image or audio):
