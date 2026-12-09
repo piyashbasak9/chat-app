@@ -10,6 +10,13 @@ mobile/    Expo app (React Native)
   src/screens/  one file per page   ·   src/api.js  the only code that calls the server
 ```
 
+## Quick start (two terminals)
+
+```bash
+./run-backend.sh   # terminal 1: server
+./run-app.sh       # terminal 2: app (shows the QR code)
+```
+
 ## Run the backend
 
 ```bash
