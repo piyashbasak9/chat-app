@@ -4,6 +4,13 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
+# Read secrets (email password etc.) from backend/.env if it exists. See .env.example.
+if (BASE_DIR / ".env").exists():
+    for line in (BASE_DIR / ".env").read_text().splitlines():
+        if "=" in line and not line.startswith("#"):
+            key, value = line.split("=", 1)
+            os.environ.setdefault(key.strip(), value.strip())
+
 SECRET_KEY = os.environ.get("SECRET_KEY", "dev-only-secret-change-me")
 DEBUG = os.environ.get("DEBUG", "1") == "1"
 ALLOWED_HOSTS = os.environ.get("ALLOWED_HOSTS", "*").split(",")
