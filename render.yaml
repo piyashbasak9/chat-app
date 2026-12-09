@@ -8,7 +8,7 @@ services:
     rootDir: backend
     buildCommand: ./build.sh
     startCommand: python manage.py migrate --no-input && gunicorn config.wsgi:application --workers 2 --timeout 60
-    healthCheckPath: /api/unread-count/
+    healthCheckPath: /admin/login/
     envVars:
       - key: PYTHON_VERSION
         value: 3.12.3
