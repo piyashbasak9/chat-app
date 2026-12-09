@@ -46,6 +46,16 @@ Admin panel: `manage.py createsuperuser`, then `/admin/`.
 > **Push notifications:** Expo Go on Android no longer receives remote push. Use a development build
 > (`npx expo run:android` / EAS build). Everything else works in Expo Go. Notifications need a real phone.
 
+## Sign in with Google
+
+The server checks Google's token and logs the person in (no email code needed). One-time setup:
+
+1. Google Cloud Console → APIs & Services → Credentials → create **OAuth client IDs**: a *Web* one, plus *Android* (package name + SHA-1) and/or *iOS* (bundle id) for your app.
+2. Put all the ids in the server: `GOOGLE_CLIENT_IDS=web-id,android-id,ios-id` in `backend/.env`.
+3. Put the same ids in `mobile/src/config.js` (`GOOGLE`). The button appears once the id for your phone type is set.
+
+Google blocks sign-in from **Expo Go**. Use a development build (`npx expo run:android` or an EAS build).
+
 ## How it works (the simple choices)
 
 | Need | Choice | Why |

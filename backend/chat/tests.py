@@ -1,5 +1,7 @@
 import io
 
+from unittest.mock import patch
+
 from django.core import mail
 from django.core.cache import cache
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -146,3 +148,25 @@ class AppFlowTests(APITestCase):
         self.assertTrue(res.data["avatar"].endswith(".png"))
         res = self.client.patch("/api/me/", {"avatar": SimpleUploadedFile("p.jpg", png().read(), content_type="image/jpeg")}, format="multipart")
         self.assertEqual(res.status_code, 200, res.data)
+
+    def test_google_sign_in_creates_verified_user_and_takes_over_unverified_signup(self):
+        self.assertEqual(self.client.post("/api/auth/google/", {"id_token": "bad"}).status_code, 401)  # real check fails offline
+
+        with patch("accounts.views.verify_google_token", return_value=None):
+            self.assertEqual(self.client.post("/api/auth/google/", {"id_token": "x"}).status_code, 401)
+
+        who = {"email": "new@gmail.com", "name": "New Person"}
+        with patch("accounts.views.verify_google_token", return_value=who):
+            res = self.client.post("/api/auth/google/", {"id_token": "ok"})
+        self.assertEqual(res.status_code, 200)
+        self.login_as(res.data["token"])
+        me = self.client.get("/api/me/").data
+        self.assertEqual((me["email"], me["name"]), ("new@gmail.com", "New Person"))
+
+        # someone pre-registered this email with a password but never verified it
+        self.client.credentials()
+        self.client.post("/api/auth/register/", {"email": "squat@gmail.com", "password": "attacker-pass-1"})
+        with patch("accounts.views.verify_google_token", return_value={"email": "squat@gmail.com", "name": "Owner"}):
+            self.assertEqual(self.client.post("/api/auth/google/", {"id_token": "ok"}).status_code, 200)
+        res = self.client.post("/api/auth/login/", {"email": "squat@gmail.com", "password": "attacker-pass-1"})
+        self.assertEqual(res.status_code, 401)  # attacker's password no longer works

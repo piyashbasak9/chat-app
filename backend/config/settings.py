@@ -97,6 +97,9 @@ else:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
 DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Spark <no-reply@spark.local>")
 
+# --- Sign in with Google: comma separated OAuth client ids (web, android, ios) from Google Cloud ---
+GOOGLE_CLIENT_IDS = [i.strip() for i in os.environ.get("GOOGLE_CLIENT_IDS", "").split(",") if i.strip()]
+
 # --- App rules ---
 VERIFICATION_CODE_MINUTES = 15
 ONLINE_WINDOW_SECONDS = 120  # a user is "online" if seen in the last 2 minutes

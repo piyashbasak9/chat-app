@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, Text, View } from "react-native";
 import { api } from "../api";
 import { useAuth } from "../auth";
+import GoogleButton, { googleIsSetUp } from "../components/GoogleButton";
 import { Button, Input, Label } from "../components/ui";
 import { useTheme } from "../theme";
 import { getErrorMessage } from "../utils";
@@ -62,6 +63,12 @@ export function LoginScreen({ navigation }) {
       }
     });
 
+  const loginWithGoogle = (idToken) =>
+    run(async () => {
+      const { token } = await api("/auth/google/", { method: "POST", body: { id_token: idToken } });
+      await signIn(token);
+    });
+
   return (
     <AuthLayout title="Welcome back" subtitle="Log in to keep chatting">
       <Label>Email</Label>
@@ -72,6 +79,11 @@ export function LoginScreen({ navigation }) {
         Forgot password?
       </Text>
       <Button title="Log in" onPress={login} loading={loading} style={{ marginTop: 20 }} />
+      {googleIsSetUp && (
+        <View style={{ marginTop: 14 }}>
+          <GoogleButton onIdToken={loginWithGoogle} loading={loading} />
+        </View>
+      )}
       <Link text="New here? Create an account" onPress={() => navigation.navigate("Register")} />
     </AuthLayout>
   );

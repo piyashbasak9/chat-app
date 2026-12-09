@@ -14,6 +14,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from .emails import send_code
+from .google import verify_google_token
 from .models import Block, EmailCode, Report, User
 from .serializers import MeSerializer, PhotoSerializer, PublicUserSerializer
 
@@ -94,6 +95,24 @@ class LoginView(AuthView):
             return bad("Wrong email or password.", status.HTTP_401_UNAUTHORIZED)
         if not user.is_verified:
             return bad("Please verify your email first.", status.HTTP_403_FORBIDDEN)
+        return token_response(user)
+
+
+class GoogleLoginView(AuthView):
+    """Sign in with Google: the app sends Google's id_token, we log the person in. No email code needed."""
+
+    def post(self, request):
+        google = verify_google_token(str(request.data.get("id_token", "")))
+        if not google:
+            return bad("Google sign-in failed. Please try again.", status.HTTP_401_UNAUTHORIZED)
+        user, created = User.objects.get_or_create(email=google["email"])
+        if created or not user.is_verified:
+            # Google proved they own this email. Throw away any password set before that proof.
+            user.set_unusable_password()
+            user.is_verified = True
+        if not user.name:
+            user.name = google["name"][:60]
+        user.save()
         return token_response(user)
 
 

@@ -7,6 +7,7 @@ urlpatterns = [
     path("auth/verify/", views.VerifyView.as_view()),
     path("auth/resend-code/", views.ResendCodeView.as_view()),
     path("auth/login/", views.LoginView.as_view()),
+    path("auth/google/", views.GoogleLoginView.as_view()),
     path("auth/forgot-password/", views.ForgotPasswordView.as_view()),
     path("auth/reset-password/", views.ResetPasswordView.as_view()),
     path("auth/logout/", views.LogoutView.as_view()),
