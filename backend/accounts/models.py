@@ -1,10 +1,17 @@
+import os
 import random
+import uuid
 from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth.models import AbstractUser, BaseUserManager
 from django.db import models
 from django.utils import timezone
+
+
+def random_upload_path(instance, filename):
+    """Uploaded files get a random name, so nobody can guess the address of a private photo."""
+    return f"{instance._meta.model_name}/{uuid.uuid4().hex}{os.path.splitext(filename)[1].lower()}"
 
 
 class UserManager(BaseUserManager):
@@ -35,7 +42,7 @@ class User(AbstractUser):
     interest = models.CharField(max_length=200, blank=True)  # e.g. "music, travel"
     bio = models.TextField(max_length=500, blank=True)
     notes = models.TextField(max_length=500, blank=True)  # private notes, only the owner sees them
-    avatar = models.ImageField(upload_to="avatars/", null=True, blank=True)
+    avatar = models.ImageField(upload_to=random_upload_path, null=True, blank=True)
 
     last_seen = models.DateTimeField(null=True, blank=True)
     push_token = models.CharField(max_length=200, blank=True)
@@ -58,7 +65,7 @@ class Photo(models.Model):
     """One picture in a user's album."""
 
     owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name="photos")
-    image = models.ImageField(upload_to="album/")
+    image = models.ImageField(upload_to=random_upload_path)
     is_public = models.BooleanField(default=True)  # private photos are only visible to the owner
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -117,3 +124,11 @@ class Report(models.Model):
     reported = models.ForeignKey(User, on_delete=models.CASCADE, related_name="reports_received")
     reason = models.CharField(max_length=300)
     created_at = models.DateTimeField(auto_now_add=True)
+
+
+class StoredFile(models.Model):
+    """An uploaded file kept inside the database (used on hosts without a permanent disk)."""
+
+    name = models.CharField(max_length=255, unique=True)
+    data = models.BinaryField()
+    content_type = models.CharField(max_length=100)

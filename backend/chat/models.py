@@ -2,6 +2,8 @@ from django.conf import settings
 from django.db import models
 from django.db.models import Q
 
+from accounts.models import random_upload_path
+
 
 class Conversation(models.Model):
     """A chat between exactly two people. user1 always has the smaller id, so a pair has one conversation."""
@@ -31,8 +33,8 @@ class Message(models.Model):
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="messages")
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
     text = models.TextField(blank=True)
-    image = models.ImageField(upload_to="chat/images/", null=True, blank=True)
-    audio = models.FileField(upload_to="chat/audio/", null=True, blank=True)
+    image = models.ImageField(upload_to=random_upload_path, null=True, blank=True)
+    audio = models.FileField(upload_to=random_upload_path, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
     read_at = models.DateTimeField(null=True, blank=True)
 

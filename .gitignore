@@ -6,3 +6,5 @@ media/
 node_modules/
 .expo/
 .env
+expo-qr.png
+staticfiles/

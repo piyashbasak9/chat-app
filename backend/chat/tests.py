@@ -190,3 +190,38 @@ class AppFlowTests(APITestCase):
         self.assertEqual(self.client.patch(f"/api/me/photos/{private['id']}/", {"is_public": True}, format="json").status_code, 200)
         self.login_as(t1)
         self.assertEqual(len(self.client.get("/api/users/").data[0]["photos"]), 2)
+
+    def test_files_can_live_in_the_database(self):
+        from django.core.files.base import ContentFile
+
+        from accounts.db_storage import DatabaseStorage
+
+        storage = DatabaseStorage()
+        name = storage.save("user/abc.png", ContentFile(b"fake-bytes"))
+        self.assertTrue(storage.exists(name))
+        self.assertEqual(storage.open(name).read(), b"fake-bytes")
+        self.assertEqual(storage.url(name), "/media/user/abc.png")
+        with override_settings(STORE_FILES_IN_DB=True):
+            from accounts.db_storage import serve_stored_file
+            from django.test import RequestFactory
+
+            res = serve_stored_file(RequestFactory().get("/media/user/abc.png"), name)
+            self.assertEqual((res.status_code, res.content, res["Content-Type"]), (200, b"fake-bytes", "image/png"))
+        storage.delete(name)
+        self.assertFalse(storage.exists(name))
+
+    def test_uploaded_file_names_are_random(self):
+        self.login_as(self.register("a@x.com"))
+        url = self.client.patch("/api/me/", {"avatar": png()}, format="multipart").data["avatar"]
+        self.assertNotIn("a.png", url)  # not the original file name
+
+    def test_brevo_email_backend_sends_https_request(self):
+        from django.core.mail import send_mail
+
+        with override_settings(EMAIL_BACKEND="accounts.brevo_email.BrevoEmailBackend", BREVO_API_KEY="k", DEFAULT_FROM_EMAIL="Spark <me@x.com>"):
+            with patch("urllib.request.urlopen") as urlopen:
+                send_mail("Your Spark code: 123456", "body", None, ["to@x.com"])
+        request = urlopen.call_args[0][0]
+        self.assertEqual(request.full_url, "https://api.brevo.com/v3/smtp/email")
+        self.assertIn(b"to@x.com", request.data)
+        self.assertIn(b"me@x.com", request.data)
