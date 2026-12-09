@@ -89,9 +89,14 @@ export default function UserDetailScreen({ route, navigation }) {
       {!!user.interest && <Section title="Interests">{user.interest}</Section>}
       {!!user.gender && <Section title="Gender">{user.gender[0].toUpperCase() + user.gender.slice(1)}</Section>}
 
+      {user.private_photo_count > 0 && user.photos.length === 0 && (
+        <Text style={{ color: c.subtext, marginTop: 18 }}>🔒 {user.private_photo_count} private {user.private_photo_count === 1 ? "photo" : "photos"}</Text>
+      )}
       {user.photos.length > 0 && (
         <View style={{ marginTop: 18 }}>
-          <Text style={{ color: c.subtext, fontSize: 13, marginBottom: 8 }}>ALBUM</Text>
+          <Text style={{ color: c.subtext, fontSize: 13, marginBottom: 8 }}>
+            ALBUM{user.private_photo_count > 0 ? `  ·  🔒 ${user.private_photo_count} private` : ""}
+          </Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
             {user.photos.map((p) => (
               <Pressable key={p.id} onPress={() => setBig(p.image)}>

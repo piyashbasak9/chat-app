@@ -66,21 +66,35 @@ export default function ProfileScreen({ setup }) {
       }
     });
 
+  // Step 1: ask who may see the photos. Step 2: pick and upload them.
   const addPhoto = () =>
+    Alert.alert("Who can see these photos?", "Private photos are only visible to you.", [
+      { text: "Everyone (public)", onPress: () => uploadPhotos(true) },
+      { text: "Only me (private)", onPress: () => uploadPhotos(false) },
+      { text: "Cancel", style: "cancel" },
+    ]);
+
+  const uploadPhotos = (isPublic) =>
     attempt(async () => {
       const assets = await pick({ ...PICKER, allowsMultipleSelection: true, selectionLimit: 6 });
       for (const asset of assets) {
         const form = new FormData();
         form.append("image", fileFromUri(asset.uri, "photo.jpg", "image/jpeg"));
+        form.append("is_public", isPublic ? "true" : "false");
         await api("/me/photos/", { method: "POST", form });
       }
       await refreshUser();
     });
 
-  const removePhoto = (photo) =>
-    Alert.alert("Delete photo?", "", [
-      { text: "Cancel", style: "cancel" },
+  // Hold a photo: switch public/private, or delete.
+  const photoMenu = (photo) =>
+    Alert.alert("Photo", photo.is_public ? "Everyone can see this photo." : "Only you can see this photo.", [
+      {
+        text: photo.is_public ? "Make private" : "Make public",
+        onPress: () => attempt(async () => { await api(`/me/photos/${photo.id}/`, { method: "PATCH", body: { is_public: !photo.is_public } }); await refreshUser(); }),
+      },
       { text: "Delete", style: "destructive", onPress: () => attempt(async () => { await api(`/me/photos/${photo.id}/`, { method: "DELETE" }); await refreshUser(); }) },
+      { text: "Cancel", style: "cancel" },
     ]);
 
   const deleteAccount = () =>
@@ -137,15 +151,20 @@ export default function ProfileScreen({ setup }) {
           <Text style={{ color: c.text, fontSize: 18, fontWeight: "700", marginTop: 30, marginBottom: 10 }}>My album</Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
             {user.photos.map((p) => (
-              <Pressable key={p.id} onPress={() => setBig(p.image)} onLongPress={() => removePhoto(p)}>
+              <Pressable key={p.id} onPress={() => setBig(p.image)} onLongPress={() => photoMenu(p)}>
                 <Image source={{ uri: p.image }} style={{ width: tile, height: tile, borderRadius: 10, backgroundColor: c.input }} />
+                {!p.is_public && (
+                  <View style={{ position: "absolute", right: 6, bottom: 6, backgroundColor: "rgba(0,0,0,0.6)", borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2 }}>
+                    <Text style={{ fontSize: 12 }}>🔒</Text>
+                  </View>
+                )}
               </Pressable>
             ))}
             <Pressable onPress={addPhoto} style={{ width: tile, height: tile, borderRadius: 10, backgroundColor: c.input, alignItems: "center", justifyContent: "center" }}>
               <Text style={{ color: c.subtext, fontSize: 36 }}>+</Text>
             </Pressable>
           </View>
-          <Text style={{ color: c.subtext, fontSize: 12, marginTop: 8 }}>Tap to view · hold to delete</Text>
+          <Text style={{ color: c.subtext, fontSize: 12, marginTop: 8 }}>🔒 = private (only you). Tap to view · hold to change or delete</Text>
 
           <Text style={{ color: c.text, fontSize: 18, fontWeight: "700", marginTop: 30, marginBottom: 10 }}>Appearance</Text>
           <View style={{ flexDirection: "row" }}>

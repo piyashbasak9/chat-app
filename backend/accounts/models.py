@@ -59,6 +59,7 @@ class Photo(models.Model):
 
     owner = models.ForeignKey(User, on_delete=models.CASCADE, related_name="photos")
     image = models.ImageField(upload_to="album/")
+    is_public = models.BooleanField(default=True)  # private photos are only visible to the owner
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

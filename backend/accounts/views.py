@@ -182,7 +182,12 @@ class MyPhotosView(generics.ListCreateAPIView):
         serializer.save(owner=self.request.user)
 
 
-class MyPhotoDeleteView(generics.DestroyAPIView):
+class MyPhotoView(generics.UpdateAPIView, generics.DestroyAPIView):
+    """PATCH {"is_public": false} to make a photo private, DELETE to remove it."""
+
+    serializer_class = PhotoSerializer
+    http_method_names = ["patch", "delete", "options"]
+
     def get_queryset(self):
         return self.request.user.photos.all()
 

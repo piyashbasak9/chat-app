@@ -170,3 +170,23 @@ class AppFlowTests(APITestCase):
             self.assertEqual(self.client.post("/api/auth/google/", {"id_token": "ok"}).status_code, 200)
         res = self.client.post("/api/auth/login/", {"email": "squat@gmail.com", "password": "attacker-pass-1"})
         self.assertEqual(res.status_code, 401)  # attacker's password no longer works
+
+    def test_private_photos_are_hidden_from_others(self):
+        t1, t2 = self.register("a@x.com"), self.register("b@x.com")
+        self.login_as(t2)
+        self.client.patch("/api/me/", {"name": "Bella"})
+        public = self.client.post("/api/me/photos/", {"image": png()}, format="multipart").data
+        private = self.client.post("/api/me/photos/", {"image": png(), "is_public": "false"}, format="multipart").data
+        self.assertEqual((public["is_public"], private["is_public"]), (True, False))
+        self.assertEqual(len(self.client.get("/api/me/").data["photos"]), 2)  # owner sees both
+
+        self.login_as(t1)
+        bella = self.client.get("/api/users/").data[0]
+        self.assertEqual([p["id"] for p in bella["photos"]], [public["id"]])
+        self.assertEqual(bella["private_photo_count"], 1)
+
+        self.assertEqual(self.client.patch(f"/api/me/photos/{private['id']}/", {"is_public": True}, format="json").status_code, 404)  # not mine
+        self.login_as(t2)  # owner makes it public, then it shows up
+        self.assertEqual(self.client.patch(f"/api/me/photos/{private['id']}/", {"is_public": True}, format="json").status_code, 200)
+        self.login_as(t1)
+        self.assertEqual(len(self.client.get("/api/users/").data[0]["photos"]), 2)
