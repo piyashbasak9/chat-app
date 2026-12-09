@@ -1,4 +1,5 @@
 // The only place that talks to the server. Every screen uses api(...).
+import { File } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 import { API_URL } from "./config";
 
@@ -47,7 +48,9 @@ export async function api(path, { method = "GET", body, form } = {}) {
   return data;
 }
 
-// Builds the object React Native needs to upload a picked file.
+// Wraps a picked file so it can be added to FormData and uploaded.
+// Expo's fetch needs an object with name, type and bytes() (a plain {uri} object no longer works).
 export function fileFromUri(uri, fallbackName, type) {
-  return { uri, name: uri.split("/").pop() || fallbackName, type };
+  const file = new File(uri);
+  return { name: uri.split("/").pop() || fallbackName, type, bytes: () => file.bytes() };
 }
