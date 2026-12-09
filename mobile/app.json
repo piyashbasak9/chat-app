@@ -10,6 +10,7 @@
       "infoPlist": { "NSAppTransportSecurity": { "NSAllowsLocalNetworking": true } }
     },
     "android": {
+      "package": "com.spark.chat",
       "permissions": ["RECORD_AUDIO", "CAMERA"]
     },
     "plugins": [
