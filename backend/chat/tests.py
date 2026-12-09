@@ -138,3 +138,11 @@ class AppFlowTests(APITestCase):
         self.login_as(t1)  # unblock restores everything
         self.client.delete(f"/api/users/{b.id}/block/")
         self.assertEqual(len(self.client.get("/api/users/").data), 1)
+
+    def test_avatar_upload_and_replace(self):
+        self.login_as(self.register("a@x.com"))
+        res = self.client.patch("/api/me/", {"avatar": png()}, format="multipart")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertTrue(res.data["avatar"].endswith(".png"))
+        res = self.client.patch("/api/me/", {"avatar": SimpleUploadedFile("p.jpg", png().read(), content_type="image/jpeg")}, format="multipart")
+        self.assertEqual(res.status_code, 200, res.data)

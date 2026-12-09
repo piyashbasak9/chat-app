@@ -2,7 +2,7 @@
 // Also used as the first-time "complete your profile" screen (setup = true).
 import * as ImagePicker from "expo-image-picker";
 import { useState } from "react";
-import { Alert, Image, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { api, fileFromUri } from "../api";
 import { useAuth } from "../auth";
 import { Avatar, Button, Chip, Input, Label } from "../components/ui";
@@ -24,6 +24,7 @@ export default function ProfileScreen({ setup }) {
   const [notes, setNotes] = useState(user.notes);
   const [saving, setSaving] = useState(false);
   const [big, setBig] = useState(null);
+  const [uploading, setUploading] = useState(false);
 
   const attempt = async (fn) => {
     try {
@@ -49,14 +50,20 @@ export default function ProfileScreen({ setup }) {
     return result.canceled ? [] : result.assets;
   };
 
+  // Pick a picture and upload it as my profile picture (shown round, so no cropping screen is needed).
   const changeAvatar = () =>
     attempt(async () => {
-      const [asset] = await pick({ ...PICKER, allowsEditing: true, aspect: [1, 1] });
+      const [asset] = await pick(PICKER);
       if (!asset) return;
-      const form = new FormData();
-      form.append("avatar", fileFromUri(asset.uri, "avatar.jpg", "image/jpeg"));
-      await api("/me/", { method: "PATCH", form });
-      await refreshUser();
+      setUploading(true);
+      try {
+        const form = new FormData();
+        form.append("avatar", fileFromUri(asset.uri, "avatar.jpg", asset.mimeType || "image/jpeg"));
+        await api("/me/", { method: "PATCH", form });
+        await refreshUser();
+      } finally {
+        setUploading(false);
+      }
     });
 
   const addPhoto = () =>
@@ -95,6 +102,11 @@ export default function ProfileScreen({ setup }) {
       <View style={{ alignItems: "center", marginVertical: 12 }}>
         <Pressable onPress={changeAvatar}>
           <Avatar uri={user.avatar} name={user.name || "?"} size={110} />
+          {uploading && (
+            <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, borderRadius: 55, backgroundColor: "rgba(0,0,0,0.45)", justifyContent: "center" }}>
+              <ActivityIndicator color="#fff" />
+            </View>
+          )}
           <View style={{ position: "absolute", right: 0, bottom: 0, backgroundColor: c.primary, borderRadius: 16, paddingHorizontal: 9, paddingVertical: 5 }}>
             <Text style={{ color: c.onPrimary }}>📷</Text>
           </View>
