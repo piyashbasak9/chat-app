@@ -1,4 +1,6 @@
 // Small shared building blocks so every screen looks the same.
+import { Ionicons } from "@expo/vector-icons";
+import { useState } from "react";
 import { ActivityIndicator, Image, Pressable, Text, TextInput, View } from "react-native";
 import { useTheme } from "../theme";
 
@@ -40,6 +42,20 @@ export function Input({ style, ...props }) {
       {...props}
       style={[{ backgroundColor: c.input, color: c.text, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 16 }, style]}
     />
+  );
+}
+
+// Password box with an eye button to show or hide what you typed.
+export function PasswordInput(props) {
+  const { c } = useTheme();
+  const [visible, setVisible] = useState(false);
+  return (
+    <View>
+      <Input {...props} secureTextEntry={!visible} style={{ paddingRight: 48 }} />
+      <Pressable onPress={() => setVisible(!visible)} hitSlop={10} style={{ position: "absolute", right: 14, top: 0, bottom: 0, justifyContent: "center" }}>
+        <Ionicons name={visible ? "eye-off-outline" : "eye-outline"} size={22} color={c.subtext} />
+      </Pressable>
+    </View>
   );
 }
 

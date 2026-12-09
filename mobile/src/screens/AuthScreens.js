@@ -4,7 +4,7 @@ import { Alert, KeyboardAvoidingView, Platform, ScrollView, Text, View } from "r
 import { api } from "../api";
 import { useAuth } from "../auth";
 import GoogleButton, { googleIsSetUp } from "../components/GoogleButton";
-import { Button, Input, Label } from "../components/ui";
+import { Button, Input, Label, PasswordInput } from "../components/ui";
 import { useTheme } from "../theme";
 import { getErrorMessage } from "../utils";
 
@@ -74,7 +74,7 @@ export function LoginScreen({ navigation }) {
       <Label>Email</Label>
       <Input value={email} onChangeText={setEmail} keyboardType="email-address" placeholder="you@example.com" />
       <Label>Password</Label>
-      <Input value={password} onChangeText={setPassword} secureTextEntry placeholder="Your password" />
+      <PasswordInput value={password} onChangeText={setPassword} placeholder="Your password" />
       <Text onPress={() => navigation.navigate("Forgot")} style={{ color: "#6B7280", textAlign: "right", marginTop: 10 }}>
         Forgot password?
       </Text>
@@ -105,7 +105,7 @@ export function RegisterScreen({ navigation }) {
       <Label>Email</Label>
       <Input value={email} onChangeText={setEmail} keyboardType="email-address" placeholder="you@example.com" />
       <Label>Password (at least 8 characters)</Label>
-      <Input value={password} onChangeText={setPassword} secureTextEntry placeholder="Choose a password" />
+      <PasswordInput value={password} onChangeText={setPassword} placeholder="Choose a password" />
       <Button title="Send verification code" onPress={register} loading={loading} style={{ marginTop: 24 }} />
       <Link text="I already have an account" onPress={() => navigation.navigate("Login")} />
     </AuthLayout>
@@ -171,7 +171,7 @@ export function ForgotScreen({ navigation }) {
           <Label>Code</Label>
           <Input value={code} onChangeText={setCode} keyboardType="number-pad" maxLength={6} placeholder="123456" />
           <Label>New password</Label>
-          <Input value={password} onChangeText={setPassword} secureTextEntry placeholder="At least 8 characters" />
+          <PasswordInput value={password} onChangeText={setPassword} placeholder="At least 8 characters" />
           <Button title="Change password" onPress={reset} loading={loading} style={{ marginTop: 24 }} />
         </View>
       )}
