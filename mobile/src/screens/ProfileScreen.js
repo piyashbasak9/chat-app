@@ -2,7 +2,7 @@
 // Also used as the first-time "complete your profile" screen (setup = true).
 import * as ImagePicker from "expo-image-picker";
 import { useState } from "react";
-import { ActivityIndicator, Alert, Image, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { api, fileFromUri } from "../api";
 import { useAuth } from "../auth";
 import { Avatar, Button, Chip, Input, Label } from "../components/ui";
@@ -24,6 +24,7 @@ export default function ProfileScreen({ setup }) {
   const [notes, setNotes] = useState(user.notes);
   const [saving, setSaving] = useState(false);
   const [big, setBig] = useState(null);
+  const [selected, setSelected] = useState(null); // album photo opened full screen
   const [uploading, setUploading] = useState(false);
 
   const attempt = async (fn) => {
@@ -86,15 +87,26 @@ export default function ProfileScreen({ setup }) {
       await refreshUser();
     });
 
-  // Hold a photo: switch public/private, or delete.
-  const photoMenu = (photo) =>
-    Alert.alert("Photo", photo.is_public ? "Everyone can see this photo." : "Only you can see this photo.", [
-      {
-        text: photo.is_public ? "Make private" : "Make public",
-        onPress: () => attempt(async () => { await api(`/me/photos/${photo.id}/`, { method: "PATCH", body: { is_public: !photo.is_public } }); await refreshUser(); }),
-      },
-      { text: "Delete", style: "destructive", onPress: () => attempt(async () => { await api(`/me/photos/${photo.id}/`, { method: "DELETE" }); await refreshUser(); }) },
+  const togglePrivacy = (photo) =>
+    attempt(async () => {
+      await api(`/me/photos/${photo.id}/`, { method: "PATCH", body: { is_public: !photo.is_public } });
+      await refreshUser();
+      setSelected({ ...photo, is_public: !photo.is_public });
+    });
+
+  const deletePhoto = (photo) =>
+    Alert.alert("Delete this photo?", "This cannot be undone.", [
       { text: "Cancel", style: "cancel" },
+      {
+        text: "Delete",
+        style: "destructive",
+        onPress: () =>
+          attempt(async () => {
+            await api(`/me/photos/${photo.id}/`, { method: "DELETE" });
+            setSelected(null);
+            await refreshUser();
+          }),
+      },
     ]);
 
   const deleteAccount = () =>
@@ -151,7 +163,7 @@ export default function ProfileScreen({ setup }) {
           <Text style={{ color: c.text, fontSize: 18, fontWeight: "700", marginTop: 30, marginBottom: 10 }}>My album</Text>
           <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}>
             {user.photos.map((p) => (
-              <Pressable key={p.id} onPress={() => setBig(p.image)} onLongPress={() => photoMenu(p)}>
+              <Pressable key={p.id} onPress={() => setSelected(p)}>
                 <Image source={{ uri: p.image }} style={{ width: tile, height: tile, borderRadius: 10, backgroundColor: c.input }} />
                 {!p.is_public && (
                   <View style={{ position: "absolute", right: 6, bottom: 6, backgroundColor: "rgba(0,0,0,0.6)", borderRadius: 10, paddingHorizontal: 6, paddingVertical: 2 }}>
@@ -164,7 +176,7 @@ export default function ProfileScreen({ setup }) {
               <Text style={{ color: c.subtext, fontSize: 36 }}>+</Text>
             </Pressable>
           </View>
-          <Text style={{ color: c.subtext, fontSize: 12, marginTop: 8 }}>🔒 = private (only you). Tap to view · hold to change or delete</Text>
+          <Text style={{ color: c.subtext, fontSize: 12, marginTop: 8 }}>🔒 = private (only you). Tap a photo to view, change privacy or delete it.</Text>
 
           <Text style={{ color: c.text, fontSize: 18, fontWeight: "700", marginTop: 30, marginBottom: 10 }}>Appearance</Text>
           <View style={{ flexDirection: "row" }}>
@@ -178,6 +190,23 @@ export default function ProfileScreen({ setup }) {
         </View>
       )}
       <ImageViewer uri={big} onClose={() => setBig(null)} />
+
+      {/* My album photo, full screen, with its actions */}
+      <Modal visible={!!selected} animationType="fade" onRequestClose={() => setSelected(null)}>
+        <View style={{ flex: 1, backgroundColor: "#000" }}>
+          {!!selected && <Image source={{ uri: selected.image }} resizeMode="contain" style={{ flex: 1 }} />}
+          <View style={{ padding: 16, paddingBottom: 30, backgroundColor: c.card }}>
+            <Text style={{ color: c.subtext, textAlign: "center", marginBottom: 12 }}>
+              {selected?.is_public ? "🌍 Public: everyone can see this photo" : "🔒 Private: only you can see this photo"}
+            </Text>
+            <View style={{ flexDirection: "row" }}>
+              <Button title={selected?.is_public ? "Make private" : "Make public"} kind="secondary" onPress={() => togglePrivacy(selected)} style={{ flex: 1, marginRight: 8 }} />
+              <Button title="Delete" kind="danger" onPress={() => deletePhoto(selected)} style={{ flex: 1 }} />
+            </View>
+            <Button title="Close" kind="secondary" onPress={() => setSelected(null)} style={{ marginTop: 10, borderWidth: 0 }} />
+          </View>
+        </View>
+      </Modal>
     </ScrollView>
   );
 }
