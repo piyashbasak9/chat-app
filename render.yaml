@@ -1,5 +1,12 @@
-# Render Blueprint: deploys the Django backend as a free web service.
-# The database lives on Neon (free PostgreSQL); its details are entered in Render's dashboard (marked sync: false).
+# Render Blueprint: deploys the Django backend as a free web service plus a free PostgreSQL database.
+# Render links the two itself, so no database password is ever typed anywhere.
+# Note: Render deletes free databases after 30 days (upgrade the plan to keep the data).
+databases:
+  - name: spark-db
+    plan: free
+    databaseName: spark
+    user: spark
+
 services:
   - type: web
     name: spark-api
@@ -23,16 +30,28 @@ services:
       - key: STORE_FILES_IN_DB
         value: "1"
       - key: DB_SSLMODE
-        value: require
+        value: prefer
       - key: DB_HOST
-        sync: false
+        fromDatabase:
+          name: spark-db
+          property: host
+      - key: DB_PORT
+        fromDatabase:
+          name: spark-db
+          property: port
       - key: DB_NAME
-        sync: false
+        fromDatabase:
+          name: spark-db
+          property: database
       - key: DB_USER
-        sync: false
+        fromDatabase:
+          name: spark-db
+          property: user
       - key: DB_PASSWORD
-        sync: false
+        fromDatabase:
+          name: spark-db
+          property: password
       - key: BREVO_API_KEY
         sync: false
       - key: DEFAULT_FROM_EMAIL
-        sync: false
+        value: Spark <piyashbasak264@gmail.com>
