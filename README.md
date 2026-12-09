@@ -1,9 +1,9 @@
 # Spark — a simple dating chat app
 
-Django REST backend + React Native (Expo) app. Phase 1 keeps everything deliberately simple.
+Django REST backend (PostgreSQL) + React Native (Expo) app. Phase 1 keeps everything deliberately simple.
 
 ```
-backend/   Django + Django REST Framework + SQLite
+backend/   Django + Django REST Framework + PostgreSQL
   accounts/  users, login, email codes, profile, album, people list
   chat/      conversations, messages (text / image / voice), push notifications
 mobile/    Expo app (React Native)
@@ -16,6 +16,10 @@ mobile/    Expo app (React Native)
 ./run-backend.sh   # terminal 1: server
 ./run-app.sh       # terminal 2: app (shows the QR code)
 ```
+
+## Database (PostgreSQL)
+
+Create a database once (`createdb spark`), then copy `backend/.env.example` to `backend/.env` and fill in `DB_USER`, `DB_PASSWORD`, etc.
 
 ## Run the backend
 
