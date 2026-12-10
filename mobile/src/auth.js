@@ -31,12 +31,20 @@ export function AuthProvider({ children }) {
       setUser(null);
     });
     (async () => {
-      try {
-        if (await loadToken()) {
-          await refreshUser();
-          registerForPush();
+      // Stay logged in: only a rejected token (the server answers 401) logs you out.
+      // The free server sleeps when idle and needs up to a minute to wake up, so keep trying.
+      if (await loadToken()) {
+        for (let attempt = 0; attempt < 15; attempt++) {
+          try {
+            await refreshUser();
+            registerForPush();
+            break;
+          } catch {
+            if (!(await loadToken())) break; // the token was rejected, so we are logged out
+            await new Promise((resolve) => setTimeout(resolve, 4000));
+          }
         }
-      } catch {}
+      }
       setLoading(false);
     })();
   }, []);
