@@ -9,7 +9,8 @@ from django.test import override_settings
 from PIL import Image
 from rest_framework.test import APITestCase
 
-from accounts.models import User
+from accounts.models import Block, User
+from chat.models import Conversation, Message
 
 
 def png():
@@ -112,6 +113,38 @@ class AppFlowTests(APITestCase):
         self.login_as(t3)  # a stranger cannot read or write
         self.assertEqual(self.client.get(url).status_code, 404)
         self.assertEqual(self.client.post(url, {"text": "hi"}).status_code, 404)
+
+    def test_online_users_are_ranked_by_recent_chat_then_message_count(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        now = timezone.now()
+        make = lambda name, seen: User.objects.create_user(email=f"{name}@x.com", password="secret-pass-1", name=name, is_verified=True, last_seen=seen)
+        me = make("me", now)
+        fresh = make("fresh", now - timedelta(seconds=5))  # never chatted, active a moment ago
+        stranger = make("stranger", now - timedelta(seconds=60))  # never chatted, active a minute ago
+        busy = make("busy", now)  # chatted a lot, but days ago
+        quiet = make("quiet", now)  # chatted a little, but days ago
+        latest = make("latest", now)  # chatted 1 hour ago (one message)
+        earlier = make("earlier", now)  # chatted 5 hours ago (many messages)
+        make("offline", now - timedelta(hours=3))  # offline: must not be listed
+        blocked = make("blocked", now)
+        Block.objects.create(blocker=me, blocked=blocked)
+
+        def chat(other, count, ago):
+            conversation = Conversation.between(me, other)
+            for _ in range(count):
+                Message.objects.create(conversation=conversation, sender=me, text="hi")
+            Message.objects.filter(conversation=conversation).update(created_at=now - ago)
+
+        chat(busy, 20, timedelta(days=3))
+        chat(quiet, 2, timedelta(days=3))
+        chat(latest, 1, timedelta(hours=1))
+        chat(earlier, 9, timedelta(hours=5))
+
+        self.client.force_authenticate(me)
+        names = [u["name"] for u in self.client.get("/api/online-users/").data]
+        self.assertEqual(names, ["latest", "earlier", "busy", "quiet", "fresh", "stranger"])
 
     def test_block_hides_both_ways_and_report_is_saved(self):
         t1, t2 = self.register("a@x.com"), self.register("b@x.com")

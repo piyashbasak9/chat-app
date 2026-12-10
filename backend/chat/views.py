@@ -1,4 +1,7 @@
-from django.db.models import Q
+from datetime import timedelta
+
+from django.conf import settings
+from django.db.models import Count, Max, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import status
@@ -53,6 +56,50 @@ class ConversationListView(APIView):
             return Response({"detail": "You can't chat with this person."}, status=status.HTTP_403_FORBIDDEN)
         chat = Conversation.between(request.user, other)
         return Response(conversation_item(chat, request.user, request))
+
+
+RECENT_CHAT_HOURS = 24
+
+
+class OnlineUsersView(APIView):
+    def get(self, request):
+        """People who are online right now, best first (the row at the top of the home page):
+        1. people I chatted with in the last 24 hours - the most recent chat first
+        2. people I chatted with before - the most messages exchanged first
+        3. people I never chatted with - the most recently active first
+        """
+        me = request.user
+        now = timezone.now()
+        online = (
+            User.objects.filter(is_verified=True, last_seen__gte=now - timedelta(seconds=settings.ONLINE_WINDOW_SECONDS))
+            .exclude(pk=me.pk)
+            .exclude(pk__in=Block.hidden_ids(me))
+        )
+
+        # How much and how recently I chatted with each person: {user id: (messages, last message time)}
+        history = {}
+        chats = Conversation.for_user(me).annotate(total=Count("messages"), last=Max("messages__created_at"))
+        for chat in chats:
+            if chat.total:
+                history[chat.other(me).pk] = (chat.total, chat.last)
+
+        recent_since = now - timedelta(hours=RECENT_CHAT_HOURS)
+
+        def rank(user):
+            total, last = history.get(user.pk, (0, None))
+            if last and last >= recent_since:
+                return (0, -last.timestamp())
+            if total:
+                return (1, -total)
+            return (2, -user.last_seen.timestamp())
+
+        people = sorted(online, key=rank)[:30]
+        return Response(
+            [
+                {"id": u.id, "name": u.name or "New user", "avatar": request.build_absolute_uri(u.avatar.url) if u.avatar else None}
+                for u in people
+            ]
+        )
 
 
 class MessageListView(APIView):
