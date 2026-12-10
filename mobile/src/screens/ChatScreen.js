@@ -5,7 +5,8 @@ import { useHeaderHeight } from "@react-navigation/elements";
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from "expo-audio";
 import * as ImagePicker from "expo-image-picker";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Alert, FlatList, KeyboardAvoidingView, Pressable, Text, TextInput, View } from "react-native";
+import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Pressable, Text, TextInput, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, fileFromUri } from "../api";
 import { useAuth } from "../auth";
 import { EmojiPanel, MessageBubble } from "../components/ChatParts";
@@ -141,6 +142,18 @@ export default function ChatScreen({ route, navigation }) {
   const mmss = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
   const hasText = text.trim().length > 0;
 
+  // Keep the message bar above the phone's own buttons (back / home / recent), except while the keyboard is open.
+  const insets = useSafeAreaInsets();
+  const [keyboardOpen, setKeyboardOpen] = useState(false);
+  useEffect(() => {
+    const show = Keyboard.addListener("keyboardDidShow", () => setKeyboardOpen(true));
+    const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardOpen(false));
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, []);
+
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior="padding" keyboardVerticalOffset={headerHeight}>
       <FlatList
@@ -161,47 +174,49 @@ export default function ChatScreen({ route, navigation }) {
         }
       />
 
-      {recording.isRecording ? (
-        <View style={{ flexDirection: "row", alignItems: "center", padding: 10, backgroundColor: c.card }}>
-          <Pressable onPress={() => stopRecording(false)} hitSlop={10}>
-            <Ionicons name="trash-outline" size={26} color={c.danger} />
-          </Pressable>
-          <Text style={{ flex: 1, color: c.text, marginLeft: 14, fontSize: 16 }}>
-            <Text style={{ color: c.danger }}>● </Text>
-            Recording {mmss(recording.durationMillis)}
-          </Text>
-          <Pressable onPress={() => stopRecording(true)} style={{ backgroundColor: c.primary, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" }}>
-            <Ionicons name="send" size={20} color={c.onPrimary} />
-          </Pressable>
-        </View>
-      ) : (
-        <View style={{ flexDirection: "row", alignItems: "flex-end", padding: 8, backgroundColor: c.card }}>
-          <Pressable onPress={() => setShowEmoji(!showEmoji)} hitSlop={6} style={{ padding: 8 }}>
-            <Ionicons name={showEmoji ? "keypad-outline" : "happy-outline"} size={26} color={c.subtext} />
-          </Pressable>
-          <TextInput
-            value={text}
-            onChangeText={setText}
-            onFocus={() => setShowEmoji(false)}
-            placeholder="Message"
-            placeholderTextColor={c.subtext}
-            multiline
-            style={{ flex: 1, maxHeight: 110, backgroundColor: c.input, color: c.text, borderRadius: 20, paddingHorizontal: 14, paddingTop: 9, paddingBottom: 9, fontSize: 16 }}
-          />
-          <Pressable onPress={attachPhoto} hitSlop={6} style={{ padding: 8 }}>
-            <Ionicons name="image-outline" size={26} color={c.subtext} />
-          </Pressable>
-          <Pressable
-            onPress={hasText ? sendText : startRecording}
-            disabled={sending}
-            style={{ backgroundColor: c.primary, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", opacity: sending ? 0.6 : 1 }}
-          >
-            <Ionicons name={hasText ? "send" : "mic"} size={20} color={c.onPrimary} />
-          </Pressable>
-        </View>
-      )}
+      <View style={{ backgroundColor: c.card, paddingBottom: keyboardOpen ? 0 : insets.bottom }}>
+        {recording.isRecording ? (
+          <View style={{ flexDirection: "row", alignItems: "center", padding: 10, backgroundColor: c.card }}>
+            <Pressable onPress={() => stopRecording(false)} hitSlop={10}>
+              <Ionicons name="trash-outline" size={26} color={c.danger} />
+            </Pressable>
+            <Text style={{ flex: 1, color: c.text, marginLeft: 14, fontSize: 16 }}>
+              <Text style={{ color: c.danger }}>● </Text>
+              Recording {mmss(recording.durationMillis)}
+            </Text>
+            <Pressable onPress={() => stopRecording(true)} style={{ backgroundColor: c.primary, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" }}>
+              <Ionicons name="send" size={20} color={c.onPrimary} />
+            </Pressable>
+          </View>
+        ) : (
+          <View style={{ flexDirection: "row", alignItems: "flex-end", padding: 8, backgroundColor: c.card }}>
+            <Pressable onPress={() => setShowEmoji(!showEmoji)} hitSlop={6} style={{ padding: 8 }}>
+              <Ionicons name={showEmoji ? "keypad-outline" : "happy-outline"} size={26} color={c.subtext} />
+            </Pressable>
+            <TextInput
+              value={text}
+              onChangeText={setText}
+              onFocus={() => setShowEmoji(false)}
+              placeholder="Message"
+              placeholderTextColor={c.subtext}
+              multiline
+              style={{ flex: 1, maxHeight: 110, backgroundColor: c.input, color: c.text, borderRadius: 20, paddingHorizontal: 14, paddingTop: 9, paddingBottom: 9, fontSize: 16 }}
+            />
+            <Pressable onPress={attachPhoto} hitSlop={6} style={{ padding: 8 }}>
+              <Ionicons name="image-outline" size={26} color={c.subtext} />
+            </Pressable>
+            <Pressable
+              onPress={hasText ? sendText : startRecording}
+              disabled={sending}
+              style={{ backgroundColor: c.primary, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", opacity: sending ? 0.6 : 1 }}
+            >
+              <Ionicons name={hasText ? "send" : "mic"} size={20} color={c.onPrimary} />
+            </Pressable>
+          </View>
+        )}
 
-      {showEmoji && <EmojiPanel onPick={(emoji) => setText((t) => t + emoji)} />}
+        {showEmoji && <EmojiPanel onPick={(emoji) => setText((t) => t + emoji)} />}
+      </View>
       <ImageViewer uri={bigImage} onClose={() => setBigImage(null)} />
     </KeyboardAvoidingView>
   );
