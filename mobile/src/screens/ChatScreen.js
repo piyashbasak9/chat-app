@@ -167,7 +167,7 @@ export default function ChatScreen({ route, navigation }) {
         )}
         ListFooterComponent={
           messages.length === 0 && (
-            <Text style={{ color: c.subtext, textAlign: "center", marginVertical: 30, transform: [{ scaleY: -1 }] }}>
+            <Text style={{ color: c.subtext, textAlign: "center", marginVertical: 30 }}>
               Say hello to {other.name} 👋
             </Text>
           )
