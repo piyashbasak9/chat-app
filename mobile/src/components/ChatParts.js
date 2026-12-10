@@ -10,9 +10,10 @@ function VoiceMessage({ uri, color }) {
   const status = useAudioPlayerStatus(player);
   const progress = status.duration ? status.currentTime / status.duration : 0;
 
-  const toggle = () => {
+  const toggle = async () => {
     if (status.playing) return player.pause();
-    if (status.duration && status.currentTime >= status.duration - 0.1) player.seekTo(0); // replay from start
+    // Finished (or stopped at the very end)? Rewind first, and wait for it, then play again.
+    if (status.didJustFinish || (status.duration && status.currentTime >= status.duration - 0.2)) await player.seekTo(0);
     player.play();
   };
 
