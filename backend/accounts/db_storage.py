@@ -1,10 +1,9 @@
 """Keeps uploaded files in the database, for free hosts that erase their disk on every restart.
-Turned on with STORE_FILES_IN_DB=1. Files are served by serve_stored_file (see config/urls.py)."""
+Turned on with STORE_FILES_IN_DB=1. Files are served by accounts/media.py."""
 import mimetypes
 
 from django.core.files.base import ContentFile
 from django.core.files.storage import Storage
-from django.http import Http404, HttpResponse
 
 from .models import StoredFile
 
@@ -33,11 +32,3 @@ class DatabaseStorage(Storage):
     def url(self, name):
         return "/media/" + name
 
-
-def serve_stored_file(request, name):
-    stored = StoredFile.objects.filter(name=name).first()
-    if not stored:
-        raise Http404
-    response = HttpResponse(bytes(stored.data), content_type=stored.content_type)
-    response["Cache-Control"] = "public, max-age=86400"
-    return response

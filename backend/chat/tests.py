@@ -234,12 +234,16 @@ class AppFlowTests(APITestCase):
         self.assertTrue(storage.exists(name))
         self.assertEqual(storage.open(name).read(), b"fake-bytes")
         self.assertEqual(storage.url(name), "/media/user/abc.png")
-        with override_settings(STORE_FILES_IN_DB=True):
-            from accounts.db_storage import serve_stored_file
-            from django.test import RequestFactory
-
-            res = serve_stored_file(RequestFactory().get("/media/user/abc.png"), name)
+        with override_settings(STORAGES={"default": {"BACKEND": "accounts.db_storage.DatabaseStorage"}, "staticfiles": {"BACKEND": "django.contrib.staticfiles.storage.StaticFilesStorage"}}):
+            res = self.client.get("/media/user/abc.png")
             self.assertEqual((res.status_code, res.content, res["Content-Type"]), (200, b"fake-bytes", "image/png"))
+            # Phones play voice messages with partial downloads ("Range" requests).
+            res = self.client.get("/media/user/abc.png", HTTP_RANGE="bytes=5-")
+            self.assertEqual((res.status_code, res.content, res["Content-Range"]), (206, b"bytes", "bytes 5-9/10"))
+            res = self.client.get("/media/user/abc.png", HTTP_RANGE="bytes=-3")
+            self.assertEqual((res.status_code, res.content), (206, b"tes"))
+            self.assertEqual(self.client.get("/media/user/abc.png", HTTP_RANGE="bytes=50-").status_code, 416)
+            self.assertEqual(self.client.get("/media/user/missing.png").status_code, 404)
         storage.delete(name)
         self.assertFalse(storage.exists(name))
 
