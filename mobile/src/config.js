@@ -3,10 +3,10 @@ import { NativeModules } from "react-native";
 
 // Address of the Django server.
 // While you develop with Expo Go (__DEV__ is true) the app talks to the Django server on your own computer
-// (Expo already knows its address, the one in the QR code). The installed APK always uses the live server.
+// (Expo already knows its address, the one in the QR code). The installed APK always uses the live server (now your own PC through ngrok: see ./run-public.sh).
 // To test Expo Go against the live server, change the next line to: const USE_LOCAL_SERVER = false;
 const USE_LOCAL_SERVER = __DEV__;
-const LIVE_URL = "https://spark-api-wq6x.onrender.com";
+const LIVE_URL = "https://knee-hamlet-tableware.ngrok-free.dev"; // was "https://spark-api-wq6x.onrender.com" (Render)
 const devHost = Constants.expoConfig?.hostUri?.split(":")[0];
 const localUrl = devHost ? `http://${devHost}:8000` : "http://10.0.2.2:8000";
 export const API_URL = USE_LOCAL_SERVER ? localUrl : LIVE_URL;

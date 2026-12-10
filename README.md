@@ -50,6 +50,12 @@ Admin panel: `manage.py createsuperuser`, then `/admin/`.
 > **Push notifications:** Expo Go on Android no longer receives remote push. Use a development build
 > (`npx expo run:android` / EAS build). Everything else works in Expo Go. Notifications need a real phone.
 
+## Use your PC as the server (ngrok)
+1. Make a free account at ngrok.com, then run `~/bin/ngrok config add-authtoken YOUR_TOKEN` (install ngrok first if you don't have it).
+2. In the ngrok dashboard, open Domains and copy your free fixed domain.
+3. Add `NGROK_DOMAIN=your-name.ngrok-free.dev` to `backend/.env`, and put the same address (with `https://`) in `LIVE_URL` in `mobile/src/config.js`, then build the APK.
+4. Run `./run-public.sh` and leave it open. The app works only while your PC is on and this script is running.
+
 ## Sign in with Google
 
 The server checks Google's token and logs the person in (no email code needed). One-time setup:
