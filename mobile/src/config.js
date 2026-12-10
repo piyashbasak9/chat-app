@@ -1,4 +1,5 @@
 import Constants from "expo-constants";
+import { NativeModules } from "react-native";
 
 // Address of the Django server.
 // While you develop with Expo Go (__DEV__ is true) the app talks to the Django server on your own computer
@@ -11,8 +12,7 @@ const localUrl = devHost ? `http://${devHost}:8000` : "http://10.0.2.2:8000";
 export const API_URL = USE_LOCAL_SERVER ? localUrl : LIVE_URL;
 
 // Calls (LiveKit) need native code that Expo Go does not have, so they work only in the installed app / a development build.
-const inExpoGo = Constants.appOwnership === "expo" || Constants.executionEnvironment === "storeClient";
-export const callsSupported = !inExpoGo;
+export const callsSupported = !!NativeModules.WebRTCModule; // the same check LiveKit makes: false in Expo Go
 
 // Sign in with Google. Create OAuth client ids in Google Cloud Console (see README, "Sign in with Google")
 // and paste them here. The "Continue with Google" button only shows when the id for your phone type is set.
