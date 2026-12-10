@@ -11,7 +11,8 @@ const localUrl = devHost ? `http://${devHost}:8000` : "http://10.0.2.2:8000";
 export const API_URL = USE_LOCAL_SERVER ? localUrl : LIVE_URL;
 
 // Calls (LiveKit) need native code that Expo Go does not have, so they work only in the installed app / a development build.
-export const callsSupported = Constants.executionEnvironment !== "storeClient"; // "storeClient" = Expo Go
+const inExpoGo = Constants.appOwnership === "expo" || Constants.executionEnvironment === "storeClient";
+export const callsSupported = !inExpoGo;
 
 // Sign in with Google. Create OAuth client ids in Google Cloud Console (see README, "Sign in with Google")
 // and paste them here. The "Continue with Google" button only shows when the id for your phone type is set.

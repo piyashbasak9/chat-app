@@ -31,6 +31,14 @@ export default function CallScreen({ route, navigation }) {
   }, []);
 
   // Loaded only now: LiveKit's native code does not exist in Expo Go.
-  const CallRoom = require("../components/CallRoom").default;
+  let CallRoom = null;
+  try {
+    CallRoom = require("../components/CallRoom").default;
+  } catch {}
+  useEffect(() => {
+    if (!CallRoom) leave("Calls don't work in Expo Go. Use the Cgram development app or the installed Cgram.");
+  }, []);
+  if (!CallRoom) return null;
+
   return <CallRoom url={call.url} token={call.token} video={call.video} other={call.other} onEnd={() => leave()} />;
 }
