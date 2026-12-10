@@ -14,7 +14,7 @@ class BrevoEmailBackend(BaseEmailBackend):
         for message in email_messages:
             name, address = parseaddr(message.from_email or settings.DEFAULT_FROM_EMAIL)
             payload = {
-                "sender": {"name": name or "Spark", "email": address},
+                "sender": {"name": name or "Cgram", "email": address},
                 "to": [{"email": to} for to in message.to],
                 "subject": message.subject,
                 "textContent": message.body,

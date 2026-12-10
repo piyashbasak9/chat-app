@@ -1,4 +1,4 @@
-# Spark — a simple dating chat app
+# Cgram — a simple dating chat app
 
 Django REST backend (PostgreSQL) + React Native (Expo) app. Phase 1 keeps everything deliberately simple.
 

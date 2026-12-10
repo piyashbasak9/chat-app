@@ -218,9 +218,9 @@ class AppFlowTests(APITestCase):
     def test_brevo_email_backend_sends_https_request(self):
         from django.core.mail import send_mail
 
-        with override_settings(EMAIL_BACKEND="accounts.brevo_email.BrevoEmailBackend", BREVO_API_KEY="k", DEFAULT_FROM_EMAIL="Spark <me@x.com>"):
+        with override_settings(EMAIL_BACKEND="accounts.brevo_email.BrevoEmailBackend", BREVO_API_KEY="k", DEFAULT_FROM_EMAIL="Cgram <me@x.com>"):
             with patch("urllib.request.urlopen") as urlopen:
-                send_mail("Your Spark code: 123456", "body", None, ["to@x.com"])
+                send_mail("Your Cgram code: 123456", "body", None, ["to@x.com"])
         request = urlopen.call_args[0][0]
         self.assertEqual(request.full_url, "https://api.brevo.com/v3/smtp/email")
         self.assertIn(b"to@x.com", request.data)

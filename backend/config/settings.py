@@ -117,7 +117,7 @@ elif os.environ.get("EMAIL_HOST"):
     EMAIL_USE_TLS = True
 else:
     EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
-DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Spark <no-reply@spark.local>")
+DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Cgram <no-reply@cgram.local>")
 
 # --- Sign in with Google: comma separated OAuth client ids (web, android, ios) from Google Cloud ---
 GOOGLE_CLIENT_IDS = [i.strip() for i in os.environ.get("GOOGLE_CLIENT_IDS", "").split(",") if i.strip()]

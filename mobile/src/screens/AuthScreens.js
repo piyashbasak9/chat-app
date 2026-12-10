@@ -1,6 +1,6 @@
 // Login, register, email verification and forgot-password. All the screens you see before logging in.
 import { useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, Text, View } from "react-native";
+import { Alert, Image, KeyboardAvoidingView, Platform, ScrollView, Text, View } from "react-native";
 import { api } from "../api";
 import { useAuth } from "../auth";
 import GoogleButton, { googleIsSetUp } from "../components/GoogleButton";
@@ -13,7 +13,10 @@ function AuthLayout({ title, subtitle, children }) {
   return (
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: c.bg }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: "center", padding: 24 }} keyboardShouldPersistTaps="handled">
-        <Text style={{ fontSize: 34, fontWeight: "800", color: c.primary }}>Spark ✦</Text>
+        <View style={{ flexDirection: "row", alignItems: "center" }}>
+          <Image source={require("../../assets/logo-mark.png")} style={{ width: 52, height: 47 }} />
+          <Text style={{ fontSize: 34, fontWeight: "800", color: c.text, marginLeft: 10 }}>Cgram</Text>
+        </View>
         <Text style={{ fontSize: 22, fontWeight: "700", color: c.text, marginTop: 24 }}>{title}</Text>
         <Text style={{ color: c.subtext, marginTop: 4, marginBottom: 10 }}>{subtitle}</Text>
         {children}
