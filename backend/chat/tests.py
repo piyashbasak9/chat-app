@@ -10,7 +10,7 @@ from PIL import Image
 from rest_framework.test import APITestCase
 
 from accounts.models import Block, User
-from chat.models import Conversation, Message
+from chat.models import Call, Conversation, Message
 
 
 def png():
@@ -145,6 +145,60 @@ class AppFlowTests(APITestCase):
         self.client.force_authenticate(me)
         names = [u["name"] for u in self.client.get("/api/online-users/").data]
         self.assertEqual(names, ["latest", "earlier", "busy", "quiet", "fresh", "stranger"])
+
+    @override_settings(LIVEKIT_URL="wss://x.livekit.cloud", LIVEKIT_API_KEY="key1", LIVEKIT_API_SECRET="secret1")
+    def test_call_rings_can_be_accepted_or_declined_and_gets_a_livekit_token(self):
+        import base64, hashlib, hmac, json
+        from datetime import timedelta
+        from django.utils import timezone
+
+        make = lambda name: User.objects.create_user(email=f"{name}@x.com", password="secret-pass-1", name=name, is_verified=True)
+        ann, bob, eve = make("ann"), make("bob"), make("eve")
+
+        self.client.force_authenticate(ann)
+        started = self.client.post("/api/calls/", {"user_id": bob.id, "video": True}).data
+        self.assertEqual((started["status"], started["video"], started["url"]), ("ringing", True, "wss://x.livekit.cloud"))
+        # The token is signed with the secret and only opens this call's room.
+        header, payload, signature = started["token"].split(".")
+        expected = base64.urlsafe_b64encode(hmac.new(b"secret1", f"{header}.{payload}".encode(), hashlib.sha256).digest()).rstrip(b"=").decode()
+        self.assertEqual(signature, expected)
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=="))
+        self.assertEqual((claims["iss"], claims["sub"], claims["video"]["room"]), ("key1", str(ann.id), f"call-{started['id']}"))
+
+        self.client.force_authenticate(eve)  # a stranger sees and can do nothing
+        self.assertEqual(self.client.get("/api/calls/incoming/").data, [])
+        self.assertEqual(self.client.post(f"/api/calls/{started['id']}/", {"action": "accept"}).status_code, 404)
+
+        self.client.force_authenticate(bob)
+        ringing = self.client.get("/api/calls/incoming/").data
+        self.assertEqual((len(ringing), ringing[0]["other"]["name"]), (1, "ann"))
+        self.assertEqual(self.client.post(f"/api/calls/{started['id']}/", {"action": "accept"}).data["status"], "accepted")
+        self.assertEqual(self.client.get("/api/calls/incoming/").data, [])  # no longer ringing
+
+        self.client.force_authenticate(ann)
+        self.assertEqual(self.client.post(f"/api/calls/{started['id']}/", {"action": "end"}).data["status"], "ended")
+
+        # Declined, and unanswered calls become "missed".
+        second = self.client.post("/api/calls/", {"user_id": bob.id}).data
+        self.client.force_authenticate(bob)
+        self.assertEqual(self.client.post(f"/api/calls/{second['id']}/", {"action": "decline"}).data["status"], "declined")
+        self.client.force_authenticate(ann)
+        third = self.client.post("/api/calls/", {"user_id": bob.id}).data
+        Call.objects.filter(pk=third["id"]).update(created_at=timezone.now() - timedelta(minutes=2))
+        self.assertEqual(self.client.get(f"/api/calls/{third['id']}/").data["status"], "missed")
+        self.client.force_authenticate(bob)
+        self.assertEqual(self.client.get("/api/calls/incoming/").data, [])
+        self.assertEqual(self.client.post(f"/api/calls/{third['id']}/", {"action": "accept"}).status_code, 400)
+
+        Block.objects.create(blocker=bob, blocked=ann)  # blocked people cannot call
+        self.client.force_authenticate(ann)
+        self.assertEqual(self.client.post("/api/calls/", {"user_id": bob.id}).status_code, 403)
+
+    def test_calls_say_so_when_livekit_is_not_set_up(self):
+        a = User.objects.create_user(email="a@x.com", password="secret-pass-1", name="a", is_verified=True)
+        b = User.objects.create_user(email="b@x.com", password="secret-pass-1", name="b", is_verified=True)
+        self.client.force_authenticate(a)
+        self.assertEqual(self.client.post("/api/calls/", {"user_id": b.id}).status_code, 503)
 
     def test_block_hides_both_ways_and_report_is_saved(self):
         t1, t2 = self.register("a@x.com"), self.register("b@x.com")

@@ -9,8 +9,10 @@ import { ActivityIndicator, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { api } from "./src/api";
 import { AuthProvider, useAuth } from "./src/auth";
+import IncomingCall from "./src/components/IncomingCall";
 import { listenForNotificationTaps } from "./src/notifications";
 import { ForgotScreen, LoginScreen, RegisterScreen, VerifyScreen } from "./src/screens/AuthScreens";
+import CallScreen from "./src/screens/CallScreen";
 import ChatScreen from "./src/screens/ChatScreen";
 import HomeScreen from "./src/screens/HomeScreen";
 import ProfileScreen from "./src/screens/ProfileScreen";
@@ -77,10 +79,12 @@ function Root() {
   }
 
   return (
+    <>
     <Stack.Navigator screenOptions={user ? header : { headerShown: false }}>
       {user ? (
         <>
           <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
+          <Stack.Screen name="Call" component={CallScreen} options={{ headerShown: false, gestureEnabled: false }} />
           <Stack.Screen name="Chat" component={ChatScreen} options={{ title: "" }} />
           <Stack.Screen name="UserDetail" component={UserDetailScreen} options={{ title: "Profile" }} />
         </>
@@ -93,6 +97,8 @@ function Root() {
         </>
       )}
     </Stack.Navigator>
+    {user && <IncomingCall navigationRef={navigationRef} />}
+    </>
   );
 }
 

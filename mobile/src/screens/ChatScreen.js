@@ -9,6 +9,7 @@ import { Alert, FlatList, Keyboard, KeyboardAvoidingView, Pressable, Text, TextI
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api, fileFromUri } from "../api";
 import { useAuth } from "../auth";
+import { callsSupported } from "../config";
 import { EmojiPanel, MessageBubble } from "../components/ChatParts";
 import { Avatar } from "../components/ui";
 import { setOpenConversation } from "../notifications";
@@ -60,8 +61,28 @@ export default function ChatScreen({ route, navigation }) {
   }, [fetchMessages]);
 
   // Header: avatar, name, online / last seen
+  const startCall = async (video) => {
+    try {
+      const call = await api("/calls/", { method: "POST", body: { user_id: other.id, video } });
+      navigation.navigate("Call", { call });
+    } catch (e) {
+      Alert.alert("Call", getErrorMessage(e));
+    }
+  };
+
   useLayoutEffect(() => {
     navigation.setOptions({
+      headerRight: () =>
+        callsSupported && (
+          <View style={{ flexDirection: "row" }}>
+            <Pressable onPress={() => startCall(false)} hitSlop={8} style={{ padding: 8 }}>
+              <Ionicons name="call" size={24} color={c.primary} />
+            </Pressable>
+            <Pressable onPress={() => startCall(true)} hitSlop={8} style={{ padding: 8 }}>
+              <Ionicons name="videocam" size={26} color={c.primary} />
+            </Pressable>
+          </View>
+        ),
       headerTitle: () => (
         <Pressable onPress={() => navigation.navigate("UserDetail", { userId: other.id })} style={{ flexDirection: "row", alignItems: "center" }}>
           <Avatar uri={other.avatar} name={other.name} size={36} />

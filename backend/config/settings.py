@@ -122,6 +122,12 @@ DEFAULT_FROM_EMAIL = os.environ.get("DEFAULT_FROM_EMAIL", "Cgram <no-reply@cgram
 # --- Sign in with Google: comma separated OAuth client ids (web, android, ios) from Google Cloud ---
 GOOGLE_CLIENT_IDS = [i.strip() for i in os.environ.get("GOOGLE_CLIENT_IDS", "").split(",") if i.strip()]
 
+# --- Audio / video calls: a free LiveKit Cloud project (cloud.livekit.io). Calls stay off until these are set. ---
+LIVEKIT_URL = os.environ.get("LIVEKIT_URL", "")  # looks like wss://your-project.livekit.cloud
+LIVEKIT_API_KEY = os.environ.get("LIVEKIT_API_KEY", "")
+LIVEKIT_API_SECRET = os.environ.get("LIVEKIT_API_SECRET", "")
+
 # --- App rules ---
+CALL_RING_SECONDS = 45  # a call that nobody answers in this time counts as missed
 VERIFICATION_CODE_MINUTES = 15
 ONLINE_WINDOW_SECONDS = 120  # a user is "online" if seen in the last 2 minutes

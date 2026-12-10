@@ -33,6 +33,14 @@
           "cameraPermission": "Cgram needs the camera to take pictures."
         }
       ],
+      "@livekit/react-native-expo-plugin",
+      [
+        "@config-plugins/react-native-webrtc",
+        {
+          "cameraPermission": "Cgram needs the camera for video calls.",
+          "microphonePermission": "Cgram needs the microphone for calls."
+        }
+      ],
       [
         "expo-audio",
         {

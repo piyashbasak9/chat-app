@@ -1,6 +1,9 @@
+from datetime import timedelta
+
 from django.conf import settings
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 from accounts.models import random_upload_path
 
@@ -46,3 +49,22 @@ class Message(models.Model):
         if self.text:
             return self.text[:80]
         return "📷 Photo" if self.image else "🎤 Voice message"
+
+
+class Call(models.Model):
+    """An audio or video call. It rings until the other person answers, declines, or CALL_RING_SECONDS pass."""
+
+    caller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    callee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    video = models.BooleanField(default=False)
+    status = models.CharField(max_length=10, default="ringing")  # ringing, accepted, declined, ended
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @property
+    def room(self):
+        return f"call-{self.pk}"
+
+    def current_status(self):
+        """Like status, but a ringing call that nobody answered in time is "missed"."""
+        too_old = timezone.now() - self.created_at > timedelta(seconds=settings.CALL_RING_SECONDS)
+        return "missed" if self.status == "ringing" and too_old else self.status
