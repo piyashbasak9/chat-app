@@ -1,9 +1,10 @@
 import Constants from "expo-constants";
 
 // Address of the Django server.
-// Set USE_LOCAL_SERVER to true to talk to the Django server running on your own computer
-// (Expo already knows its address, the one in the QR code). Otherwise the app uses the live server.
-const USE_LOCAL_SERVER = false;
+// While you develop with Expo Go (__DEV__ is true) the app talks to the Django server on your own computer
+// (Expo already knows its address, the one in the QR code). The installed APK always uses the live server.
+// To test Expo Go against the live server, change the next line to: const USE_LOCAL_SERVER = false;
+const USE_LOCAL_SERVER = __DEV__;
 const LIVE_URL = "https://spark-api-wq6x.onrender.com";
 const devHost = Constants.expoConfig?.hostUri?.split(":")[0];
 const localUrl = devHost ? `http://${devHost}:8000` : "http://10.0.2.2:8000";
