@@ -194,6 +194,7 @@ class AppFlowTests(APITestCase):
         self.client.force_authenticate(ann)
         self.assertEqual(self.client.post("/api/calls/", {"user_id": bob.id}).status_code, 403)
 
+    @override_settings(LIVEKIT_URL="", LIVEKIT_API_KEY="", LIVEKIT_API_SECRET="")
     def test_calls_say_so_when_livekit_is_not_set_up(self):
         a = User.objects.create_user(email="a@x.com", password="secret-pass-1", name="a", is_verified=True)
         b = User.objects.create_user(email="b@x.com", password="secret-pass-1", name="b", is_verified=True)

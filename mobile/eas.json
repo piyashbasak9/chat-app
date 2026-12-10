@@ -1,7 +1,9 @@
 {
+  "cli": { "appVersionSource": "remote" },
   "build": {
     "apk": {
-      "android": { "buildType": "apk" }
+      "android": { "buildType": "apk" },
+      "autoIncrement": true
     },
     "development": {
       "developmentClient": true,
