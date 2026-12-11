@@ -201,6 +201,20 @@ class AppFlowTests(APITestCase):
         self.client.force_authenticate(a)
         self.assertEqual(self.client.post("/api/calls/", {"user_id": b.id}).status_code, 503)
 
+    def test_blocked_list_and_unblock(self):
+        a = User.objects.create_user(email="a@x.com", password="secret-pass-1", name="Ann", is_verified=True)
+        b = User.objects.create_user(email="b@x.com", password="secret-pass-1", name="Bob", is_verified=True)
+        self.client.force_authenticate(a)
+        self.assertEqual(self.client.get("/api/me/blocked/").data, [])
+        self.client.post(f"/api/users/{b.id}/block/")
+        self.assertEqual([u["name"] for u in self.client.get("/api/me/blocked/").data], ["Bob"])
+        self.client.force_authenticate(b)  # the blocked person does not see Ann in any blocked list
+        self.assertEqual(self.client.get("/api/me/blocked/").data, [])
+        self.client.force_authenticate(a)
+        self.client.delete(f"/api/users/{b.id}/block/")
+        self.assertEqual(self.client.get("/api/me/blocked/").data, [])
+        self.assertEqual(self.client.get(f"/api/users/{b.id}/").status_code, 200)
+
     def test_block_hides_both_ways_and_report_is_saved(self):
         t1, t2 = self.register("a@x.com"), self.register("b@x.com")
         for t, name in ((t1, "Adam"), (t2, "Bella")):

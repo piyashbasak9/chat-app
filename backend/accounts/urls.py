@@ -15,6 +15,7 @@ urlpatterns = [
     path("me/push-token/", views.PushTokenView.as_view()),
     path("me/photos/", views.MyPhotosView.as_view()),
     path("me/photos/<int:pk>/", views.MyPhotoView.as_view()),
+    path("me/blocked/", views.BlockedListView.as_view()),
     path("users/", views.UserListView.as_view()),
     path("users/<int:pk>/", views.UserDetailView.as_view()),
     path("users/<int:pk>/block/", views.BlockView.as_view()),

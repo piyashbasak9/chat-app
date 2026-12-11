@@ -1,7 +1,7 @@
 // My profile: edit my info, manage my album, choose theme, log out.
 // Also used as the first-time "complete your profile" screen (setup = true).
 import * as ImagePicker from "expo-image-picker";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, Image, Modal, Pressable, ScrollView, Text, View, useWindowDimensions } from "react-native";
 import { api, fileFromUri } from "../api";
 import { useAuth } from "../auth";
@@ -26,6 +26,11 @@ export default function ProfileScreen({ setup }) {
   const [big, setBig] = useState(null);
   const [selected, setSelected] = useState(null); // album photo opened full screen
   const [uploading, setUploading] = useState(false);
+  const [blocked, setBlocked] = useState([]); // people I blocked
+
+  useEffect(() => {
+    if (!setup) api("/me/blocked/").then(setBlocked).catch(() => {});
+  }, [setup]);
 
   const attempt = async (fn) => {
     try {
@@ -109,6 +114,12 @@ export default function ProfileScreen({ setup }) {
       },
     ]);
 
+  const unblock = (person) =>
+    attempt(async () => {
+      await api(`/users/${person.id}/block/`, { method: "DELETE" });
+      setBlocked((list) => list.filter((p) => p.id !== person.id));
+    });
+
   const deleteAccount = () =>
     Alert.alert("Delete account?", "Your profile, photos and chats will be removed forever.", [
       { text: "Cancel", style: "cancel" },
@@ -177,6 +188,16 @@ export default function ProfileScreen({ setup }) {
             </Pressable>
           </View>
           <Text style={{ color: c.subtext, fontSize: 12, marginTop: 8 }}>🔒 = private (only you). Tap a photo to view, change privacy or delete it.</Text>
+
+          <Text style={{ color: c.text, fontSize: 18, fontWeight: "700", marginTop: 30, marginBottom: 10 }}>Blocked people</Text>
+          {blocked.length === 0 && <Text style={{ color: c.subtext }}>You have not blocked anyone.</Text>}
+          {blocked.map((p) => (
+            <View key={p.id} style={{ flexDirection: "row", alignItems: "center", marginBottom: 10 }}>
+              <Avatar uri={p.avatar} name={p.name || "?"} size={44} />
+              <Text style={{ color: c.text, flex: 1, marginLeft: 12, fontWeight: "600" }}>{p.name}</Text>
+              <Button title="Unblock" kind="secondary" onPress={() => unblock(p)} />
+            </View>
+          ))}
 
           <Text style={{ color: c.text, fontSize: 18, fontWeight: "700", marginTop: 30, marginBottom: 10 }}>Appearance</Text>
           <View style={{ flexDirection: "row" }}>

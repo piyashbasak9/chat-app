@@ -222,6 +222,15 @@ class UserDetailView(generics.RetrieveAPIView):
         return User.objects.filter(is_verified=True, is_active=True).exclude(pk__in=Block.hidden_ids(self.request.user))
 
 
+class BlockedListView(generics.ListAPIView):
+    """The people I have blocked (so the app can offer "Unblock")."""
+
+    serializer_class = PublicUserSerializer
+
+    def get_queryset(self):
+        return User.objects.filter(blocks_received__blocker=self.request.user)
+
+
 class BlockView(APIView):
     """POST blocks the user, DELETE unblocks."""
 
