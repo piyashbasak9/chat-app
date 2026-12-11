@@ -71,7 +71,7 @@ class CallListView(APIView):
         Call.objects.filter(caller=me, status="ringing").update(status="ended")  # one ringing call at a time
         call = Call.objects.create(caller=me, callee=other, video=bool(request.data.get("video")))
         kind = "video" if call.video else "audio"
-        notify(other, f"{me.name or 'Someone'} is calling you", f"Incoming {kind} call. Open Cgram to answer.", {"type": "call", "call_id": call.id})
+        notify(other, f"{me.name or 'Someone'} is calling you", f"Incoming {kind} call. Open Cgram to answer.", {"type": "call", "call_id": call.id}, channel="calls")
         return Response(call_info(call, me, request, with_token=True))
 
 

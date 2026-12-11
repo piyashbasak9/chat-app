@@ -16,8 +16,8 @@ def _send(payload):
         pass  # a failed notification must never break chatting
 
 
-def notify(user, title, body, data=None):
+def notify(user, title, body, data=None, channel="messages"):
     if not user.push_token:
         return
-    payload = {"to": user.push_token, "title": title, "body": body, "sound": "default", "data": data or {}}
+    payload = {"to": user.push_token, "title": title, "body": body, "sound": "default", "priority": "high", "channelId": channel, "data": data or {}}
     threading.Thread(target=_send, args=(payload,), daemon=True).start()

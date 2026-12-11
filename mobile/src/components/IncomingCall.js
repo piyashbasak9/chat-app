@@ -1,8 +1,9 @@
 // The "someone is calling you" popup. Asks the server every 3 seconds whether a call is ringing for me.
 import { useEffect, useState } from "react";
-import { Alert, Modal, Text, Vibration, View } from "react-native";
+import { Alert, Modal, Text, View } from "react-native";
 import { api } from "../api";
 import { callsSupported } from "../config";
+import { startRingtone, stopRinging } from "../sounds";
 import { useTheme } from "../theme";
 import { getErrorMessage } from "../utils";
 import { Avatar, Button } from "./ui";
@@ -25,10 +26,10 @@ export default function IncomingCall({ navigationRef }) {
     return () => clearInterval(timer);
   }, []);
 
-  // Buzz the phone while it rings.
+  // Ring and buzz the phone while the call is ringing.
   useEffect(() => {
-    if (call) Vibration.vibrate([0, 600, 800], true);
-    return () => Vibration.cancel();
+    if (call) startRingtone();
+    return stopRinging;
   }, [call?.id]);
 
   const answer = async (action) => {

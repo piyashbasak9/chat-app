@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Avatar } from "./ui";
+import { startRingback, stopRinging } from "../sounds";
 
 registerGlobals();
 
@@ -28,7 +29,7 @@ function RoundButton({ icon, onPress, color = "rgba(255,255,255,0.2)" }) {
   );
 }
 
-export default function CallRoom({ url, token, video, other, onEnd }) {
+export default function CallRoom({ url, token, video, other, calling, onEnd }) {
   const insets = useSafeAreaInsets();
   const room = useRef(new Room()).current;
   const [joined, setJoined] = useState(false); // the other person is in the room
@@ -68,6 +69,13 @@ export default function CallRoom({ url, token, video, other, onEnd }) {
       AudioSession.stopAudioSession();
     };
   }, []);
+
+  // The caller hears "ringing…" until the other person joins.
+  useEffect(() => {
+    if (!calling || joined) return;
+    startRingback();
+    return stopRinging;
+  }, [joined]);
 
   // Count the call time once the other person has joined.
   useEffect(() => {

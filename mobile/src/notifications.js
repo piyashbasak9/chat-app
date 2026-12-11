@@ -11,8 +11,10 @@ export const setOpenConversation = (id) => (openConversationId = id);
 
 Notifications.setNotificationHandler({
   handleNotification: async (notification) => {
-    const here = notification.request.content.data?.conversation_id === openConversationId;
-    return { shouldShowBanner: !here, shouldShowList: !here, shouldPlaySound: !here, shouldSetBadge: false };
+    const data = notification.request.content.data;
+    const here = data?.conversation_id === openConversationId;
+    const ringingInApp = data?.type === "call"; // the call screen already rings while the app is open
+    return { shouldShowBanner: !here && !ringingInApp, shouldShowList: !here, shouldPlaySound: !here && !ringingInApp, shouldSetBadge: false };
   },
 });
 
@@ -20,9 +22,19 @@ export async function registerForPush() {
   try {
     if (!Device.isDevice) return; // simulators can't receive push
     if (Platform.OS === "android") {
-      await Notifications.setNotificationChannelAsync("default", {
+      await Notifications.setNotificationChannelAsync("messages", {
         name: "Messages",
         importance: Notifications.AndroidImportance.MAX,
+        sound: "default",
+        enableVibrate: true,
+        vibrationPattern: [0, 250, 200, 250],
+      });
+      await Notifications.setNotificationChannelAsync("calls", {
+        name: "Calls",
+        importance: Notifications.AndroidImportance.MAX,
+        sound: "default",
+        enableVibrate: true,
+        vibrationPattern: [0, 700, 900, 700, 900, 700],
       });
     }
     let { status } = await Notifications.getPermissionsAsync();

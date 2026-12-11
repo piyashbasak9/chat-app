@@ -13,6 +13,7 @@ import { callsSupported } from "../config";
 import { EmojiPanel, MessageBubble } from "../components/ChatParts";
 import { Avatar } from "../components/ui";
 import { setOpenConversation } from "../notifications";
+import { playMessageSound } from "../sounds";
 import { useTheme } from "../theme";
 import { getErrorMessage, lastSeenText } from "../utils";
 import { ImageViewer } from "./UserDetailScreen";
@@ -43,6 +44,7 @@ export default function ChatScreen({ route, navigation }) {
 
   const addMessages = (incoming) => {
     if (!incoming.length) return;
+    if (lastId.current && incoming.some((m) => m.sender !== user.id)) playMessageSound(); // a new message from the other person (not the first load)
     lastId.current = Math.max(lastId.current, ...incoming.map((m) => m.id));
     setMessages((old) => {
       const known = new Set(old.map((m) => m.id));

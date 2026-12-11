@@ -40,5 +40,5 @@ export default function CallScreen({ route, navigation }) {
   }, []);
   if (!CallRoom) return null;
 
-  return <CallRoom url={call.url} token={call.token} video={call.video} other={call.other} onEnd={() => leave()} />;
+  return <CallRoom url={call.url} token={call.token} video={call.video} other={call.other} calling={call.status === "ringing"} onEnd={() => leave()} />;
 }
