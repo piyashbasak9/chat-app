@@ -1,39 +1,54 @@
 // The "someone is calling you" popup. Asks the server every 3 seconds whether a call is ringing for me.
-import { useEffect, useState } from "react";
-import { Alert, Modal, Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Alert, AppState, Modal, Text, View } from "react-native";
 import { api } from "../api";
 import { callsSupported } from "../config";
 import { startRingtone, stopRinging } from "../sounds";
-import { useTheme } from "../theme";
 import { getErrorMessage } from "../utils";
 import { Avatar, Button } from "./ui";
 
 export default function IncomingCall({ navigationRef }) {
-  const { c } = useTheme();
   const [call, setCall] = useState(null);
+  const handled = useRef(new Set()); // call ids already answered / declined so a slow poll never reopens them
 
   useEffect(() => {
     if (!callsSupported) return;
     const look = async () => {
-      if (navigationRef.getCurrentRoute()?.name === "Call") return; // already in a call
+      if (navigationRef.getCurrentRoute()?.name === "Call") {
+        setCall(null);
+        return;
+      }
       try {
-        const [ringing] = await api("/calls/incoming/");
+        const list = await api("/calls/incoming/");
+        const ringing = list.find((item) => !handled.current.has(item.id));
+        if (navigationRef.getCurrentRoute()?.name === "Call") {
+          setCall(null);
+          return;
+        }
         setCall(ringing || null);
       } catch {}
     };
     look();
     const timer = setInterval(look, 3000);
-    return () => clearInterval(timer);
+    const appState = AppState.addEventListener("change", (state) => state === "active" && look());
+    return () => {
+      clearInterval(timer);
+      appState.remove();
+    };
   }, []);
 
   // Ring and buzz the phone while the call is ringing.
   useEffect(() => {
     if (call) startRingtone();
+    else stopRinging();
     return stopRinging;
   }, [call?.id]);
 
   const answer = async (action) => {
+    if (!call) return;
     const ringing = call;
+    handled.current.add(ringing.id);
+    stopRinging();
     setCall(null);
     try {
       const result = await api(`/calls/${ringing.id}/`, { method: "POST", body: { action } });

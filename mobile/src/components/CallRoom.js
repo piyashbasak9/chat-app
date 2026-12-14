@@ -1,13 +1,13 @@
-// The live part of a call: connects to LiveKit, shows the video, and has the mute / camera / hang up buttons.
+// The live part of a call: connects to LiveKit, shows the video, and has speaker / mute / camera / hang up buttons.
 // LiveKit has native code that is not inside Expo Go, so only CallScreen loads this file (on a real build).
 import { Ionicons } from "@expo/vector-icons";
-import { AudioSession, VideoView, registerGlobals } from "@livekit/react-native";
+import { AndroidAudioTypePresets, AudioSession, VideoView, registerGlobals, setupIOSAudioManagement } from "@livekit/react-native";
 import { Room, RoomEvent, Track } from "livekit-client";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { prepareCallAudio, resetCallAudio, startRingback, stopRinging } from "../sounds";
 import { Avatar } from "./ui";
-import { startRingback, stopRinging } from "../sounds";
 
 registerGlobals();
 
@@ -21,28 +21,60 @@ const REFRESH_EVENTS = [
   RoomEvent.TrackUnmuted,
 ];
 
-function RoundButton({ icon, onPress, color = "rgba(255,255,255,0.2)" }) {
+function RoundButton({ icon, label, onPress, active, color }) {
+  const bg = color || (active ? "#fff" : "rgba(255,255,255,0.2)");
+  const iconColor = !color && active ? "#111" : "#fff";
   return (
-    <Pressable onPress={onPress} style={{ width: 62, height: 62, borderRadius: 31, backgroundColor: color, alignItems: "center", justifyContent: "center", marginHorizontal: 12 }}>
-      <Ionicons name={icon} size={28} color="#fff" />
-    </Pressable>
+    <View style={{ alignItems: "center", marginHorizontal: 10 }}>
+      <Pressable onPress={onPress} style={{ width: 60, height: 60, borderRadius: 30, backgroundColor: bg, alignItems: "center", justifyContent: "center" }}>
+        <Ionicons name={icon} size={27} color={iconColor} />
+      </Pressable>
+      <Text style={{ color: "#ddd", fontSize: 12, marginTop: 6 }}>{label}</Text>
+    </View>
   );
+}
+
+async function applySpeaker(on) {
+  try {
+    if (Platform.OS === "ios") {
+      await AudioSession.setAppleAudioConfiguration({
+        audioCategory: "playAndRecord",
+        audioCategoryOptions: on
+          ? ["mixWithOthers", "allowBluetooth", "allowBluetoothA2DP", "allowAirPlay", "defaultToSpeaker"]
+          : ["mixWithOthers", "allowBluetooth", "allowBluetoothA2DP", "allowAirPlay"],
+        audioMode: on ? "videoChat" : "voiceChat",
+      });
+      await AudioSession.selectAudioOutput(on ? "force_speaker" : "default");
+    } else if (on) {
+      await AudioSession.selectAudioOutput("speaker");
+    } else {
+      const outputs = await AudioSession.getAudioOutputs().catch(() => []);
+      const target = ["bluetooth", "headset", "earpiece"].find((o) => outputs.includes(o)) || "earpiece";
+      await AudioSession.selectAudioOutput(target);
+    }
+  } catch {}
 }
 
 export default function CallRoom({ url, token, video, other, calling, onEnd }) {
   const insets = useSafeAreaInsets();
   const room = useRef(new Room()).current;
   const [joined, setJoined] = useState(false); // the other person is in the room
+  const [audioReady, setAudioReady] = useState(false);
   const [remoteVideo, setRemoteVideo] = useState(null);
   const [localVideo, setLocalVideo] = useState(null);
+  const [speaker, setSpeaker] = useState(video); // video call starts on speaker; audio call starts on earpiece
   const [muted, setMuted] = useState(false);
   const [cameraOn, setCameraOn] = useState(video);
   const [seconds, setSeconds] = useState(0);
   const [failed, setFailed] = useState(false);
+  const speakerRef = useRef(video);
+  const speakerTouched = useRef(false);
 
   useEffect(() => {
+    let cancelled = false;
     const refresh = () => {
       const [person] = [...room.remoteParticipants.values()];
+      if (person) stopRinging();
       setJoined(!!person);
       setRemoteVideo(person?.getTrackPublication(Track.Source.Camera)?.videoTrack || null);
       setLocalVideo(room.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack || null);
@@ -53,29 +85,71 @@ export default function CallRoom({ url, token, video, other, calling, onEnd }) {
 
     (async () => {
       try {
+        await prepareCallAudio(video);
+        if (Platform.OS === "ios") setupIOSAudioManagement(video);
+        await AudioSession.configureAudio({
+          android: {
+            preferredOutputList: video
+              ? ["bluetooth", "headset", "speaker", "earpiece"]
+              : ["bluetooth", "headset", "earpiece", "speaker"],
+            audioTypeOptions: AndroidAudioTypePresets.communication,
+          },
+          ios: { defaultOutput: video ? "speaker" : "earpiece" },
+        });
         await AudioSession.startAudioSession();
+        if (cancelled) {
+          AudioSession.stopAudioSession();
+          return;
+        }
+        setAudioReady(true);
+
         await room.connect(url, token);
+        if (cancelled) {
+          room.disconnect();
+          AudioSession.stopAudioSession();
+          return;
+        }
         await room.localParticipant.setMicrophoneEnabled(true);
         if (video) await room.localParticipant.setCameraEnabled(true);
+        if (cancelled) {
+          room.disconnect();
+          AudioSession.stopAudioSession();
+          return;
+        }
+
+        if (speakerTouched.current) {
+          await applySpeaker(speakerRef.current);
+        } else if (Platform.OS === "android") {
+          const outputs = await AudioSession.getAudioOutputs().catch(() => []);
+          if (!outputs.includes("bluetooth") && !outputs.includes("headset")) {
+            await applySpeaker(video);
+          }
+        }
         refresh();
       } catch {
-        setFailed(true);
+        if (!cancelled) setFailed(true);
       }
     })();
 
     return () => {
+      cancelled = true;
+      stopRinging();
       room.removeAllListeners();
       room.disconnect();
       AudioSession.stopAudioSession();
+      resetCallAudio();
     };
   }, []);
 
-  // The caller hears "ringing…" until the other person joins.
+  // The caller hears "ringing…" until the other person answers or joins.
   useEffect(() => {
-    if (!calling || joined) return;
+    if (!audioReady || !calling || joined || failed) {
+      stopRinging();
+      return;
+    }
     startRingback();
     return stopRinging;
-  }, [joined]);
+  }, [audioReady, calling, joined, failed]);
 
   // Count the call time once the other person has joined.
   useEffect(() => {
@@ -84,6 +158,13 @@ export default function CallRoom({ url, token, video, other, calling, onEnd }) {
     return () => clearInterval(timer);
   }, [joined]);
 
+  const toggleSpeaker = async () => {
+    const next = !speaker;
+    speakerTouched.current = true;
+    speakerRef.current = next;
+    setSpeaker(next);
+    await applySpeaker(next);
+  };
   const toggleMute = async () => {
     await room.localParticipant.setMicrophoneEnabled(muted); // muted now -> turn the microphone back on
     setMuted(!muted);
@@ -93,7 +174,13 @@ export default function CallRoom({ url, token, video, other, calling, onEnd }) {
     setCameraOn(!cameraOn);
   };
 
-  const statusText = failed ? "Could not connect" : joined ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : "Calling…";
+  const statusText = failed
+    ? "Could not connect"
+    : joined
+      ? `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`
+      : calling
+        ? "Calling…"
+        : "Connecting…";
   return (
     <View style={{ flex: 1, backgroundColor: "#111" }}>
       {remoteVideo ? (
@@ -120,10 +207,11 @@ export default function CallRoom({ url, token, video, other, calling, onEnd }) {
         />
       )}
 
-      <View style={{ position: "absolute", bottom: insets.bottom + 30, left: 0, right: 0, flexDirection: "row", justifyContent: "center" }}>
-        <RoundButton icon={muted ? "mic-off" : "mic"} onPress={toggleMute} />
-        {video && <RoundButton icon={cameraOn ? "videocam" : "videocam-off"} onPress={toggleCamera} />}
-        <RoundButton icon="call" onPress={onEnd} color="#E53935" />
+      <View style={{ position: "absolute", bottom: insets.bottom + 26, left: 0, right: 0, flexDirection: "row", justifyContent: "center" }}>
+        <RoundButton icon={speaker ? "volume-high" : "volume-medium"} label="Speaker" active={speaker} onPress={toggleSpeaker} />
+        <RoundButton icon={muted ? "mic-off" : "mic"} label="Mute" active={muted} onPress={toggleMute} />
+        {video && <RoundButton icon={cameraOn ? "videocam" : "videocam-off"} label="Camera" active={!cameraOn} onPress={toggleCamera} />}
+        <RoundButton icon="call" label="End" onPress={onEnd} color="#E53935" />
       </View>
     </View>
   );
