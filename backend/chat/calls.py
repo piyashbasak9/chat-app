@@ -54,6 +54,23 @@ def log_call(call):
     message = Message.objects.create(conversation=chat, sender=call.caller, text=call.summary())
     chat.updated_at = message.created_at
     chat.save(update_fields=["updated_at"])
+    # Send a missed-call notification with a "Call back" action when the callee didn't answer.
+    if not call.accepted_at and call.current_status() in ("missed", "ended"):
+        kind = "video" if call.video else "audio"
+        notify(
+            call.callee,
+            f"Missed {kind} call",
+            f"From {call.caller.name or 'Someone'}",
+            {
+                "type": "missed_call",
+                "conversation_id": chat.id,
+                "caller_id": call.caller_id,
+                "caller_name": call.caller.name or "Someone",
+                "video": call.video,
+            },
+            channel="calls",
+            category="missed_call",
+        )
 
 
 def expire_missed_calls(user):
@@ -105,6 +122,7 @@ class CallListView(APIView):
             {"type": "call", "call_id": call.id, "caller_id": me.id, "caller_name": me.name or "Someone", "video": call.video},
             channel="calls",
             ttl=settings.CALL_RING_SECONDS,
+            category="incoming_call",
         )
         return Response(call_info(call, me, request, with_token=True))
 

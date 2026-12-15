@@ -1,0 +1,104 @@
+// Persistent offline message queue: sends immediately when online, queues and auto-flushes when back online.
+import { api, fileFromUri } from "./api";
+import { onReconnect } from "./network";
+import { getOutboxSync, loadOutbox, mergeCachedMessages, saveOutbox } from "./storage";
+
+const listeners = new Set();
+let flushing = false;
+let seq = 0;
+
+function emit() {
+  const snap = [...getOutboxSync()];
+  listeners.forEach((fn) => fn(snap));
+}
+
+export function subscribeOutbox(fn) {
+  listeners.add(fn);
+  fn([...getOutboxSync()]);
+  return () => listeners.delete(fn);
+}
+
+export function makeClientId() {
+  seq += 1;
+  return `m_${Date.now()}_${seq}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+async function sendItem(item) {
+  const form = new FormData();
+  form.append("client_id", item.client_id);
+  if (item.text) form.append("text", item.text);
+  if (item.localImageUri) form.append("image", fileFromUri(item.localImageUri, "photo.jpg", "image/jpeg"));
+  if (item.localAudioUri) form.append("audio", fileFromUri(item.localAudioUri, "voice.m4a", "audio/mp4"));
+  if (item.replyToId) form.append("reply_to", String(item.replyToId));
+  return api(`/conversations/${item.conversationId}/messages/`, { method: "POST", form });
+}
+
+export async function enqueueMessage({ conversationId, sender, text = "", localImageUri = null, localAudioUri = null, replyToId = null }) {
+  const item = {
+    client_id: makeClientId(),
+    conversationId,
+    sender,
+    text,
+    image: localImageUri,
+    audio: localAudioUri,
+    localImageUri,
+    localAudioUri,
+    replyToId,
+    created_at: new Date().toISOString(),
+    localStatus: "sending", // "sending" | "failed"
+    error: null,
+  };
+  await saveOutbox([...getOutboxSync(), item]);
+  emit();
+  flushOutbox();
+  return item;
+}
+
+export async function retryOutboxMessage(clientId) {
+  const next = getOutboxSync().map((item) => (item.client_id === clientId ? { ...item, localStatus: "sending", error: null } : item));
+  await saveOutbox(next);
+  emit();
+  flushOutbox();
+}
+
+export async function removeOutboxMessage(clientId) {
+  await saveOutbox(getOutboxSync().filter((item) => item.client_id !== clientId));
+  emit();
+}
+
+export async function flushOutbox() {
+  if (flushing) return;
+  flushing = true;
+  try {
+    await loadOutbox();
+    // Send pending messages sequentially in FIFO order to preserve message ordering.
+    while (true) {
+      const pending = getOutboxSync().find((item) => item.localStatus === "sending");
+      if (!pending) break;
+      try {
+        const saved = await sendItem(pending);
+        await mergeCachedMessages(pending.conversationId, [saved]);
+        await saveOutbox(getOutboxSync().filter((item) => item.client_id !== pending.client_id));
+        emit();
+      } catch (e) {
+        if (e?.isNetworkError) {
+          // Stay queued as "sending" and wait for reconnect.
+          break;
+        }
+        // Server rejected (e.g. blocked / too big) -> mark failed so user can retry or delete.
+        const next = getOutboxSync().map((item) =>
+          item.client_id === pending.client_id ? { ...item, localStatus: "failed", error: e?.message || "Failed to send" } : item
+        );
+        await saveOutbox(next);
+        emit();
+      }
+    }
+  } finally {
+    flushing = false;
+  }
+}
+
+// Auto-flush queued messages whenever network connectivity returns.
+onReconnect(() => {
+  flushOutbox();
+});

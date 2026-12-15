@@ -1,20 +1,30 @@
 // Who is logged in. Screens use: const { user, signIn, signOut, refreshUser } = useAuth();
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useContext, useEffect, useState } from "react";
 import { api, loadToken, saveToken, setLoggedOutHandler } from "./api";
 import { registerForPush, resetPushState } from "./notifications";
+import { flushOutbox } from "./outbox";
+import { clearUserCache, hydrateLocalStore } from "./storage";
 
+const ME_KEY = "cgram:me";
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  const refreshUser = async () => setUser(await api("/me/"));
+  const refreshUser = async () => {
+    const me = await api("/me/");
+    setUser(me);
+    AsyncStorage.setItem(ME_KEY, JSON.stringify(me)).catch(() => {});
+    return me;
+  };
 
   const signIn = async (token) => {
     await saveToken(token);
     await refreshUser();
-    registerForPush(); // ask for notification permission and tell the server
+    registerForPush();
+    flushOutbox();
   };
 
   const signOut = async () => {
@@ -22,26 +32,39 @@ export function AuthProvider({ children }) {
       await api("/auth/logout/", { method: "POST" });
     } catch {}
     resetPushState();
+    await clearUserCache();
     await saveToken(null);
     setUser(null);
   };
 
   useEffect(() => {
     setLoggedOutHandler(() => {
+      resetPushState();
+      clearUserCache();
       saveToken(null);
       setUser(null);
     });
     (async () => {
-      // Stay logged in: only a rejected token (the server answers 401) logs you out.
-      // The free server sleeps when idle and needs up to a minute to wake up, so keep trying.
+      await hydrateLocalStore();
       if (await loadToken()) {
+        // Load cached profile immediately so the app opens instantaneously even when offline.
+        try {
+          const cachedMe = await AsyncStorage.getItem(ME_KEY);
+          if (cachedMe) {
+            setUser(JSON.parse(cachedMe));
+            setLoading(false);
+          }
+        } catch {}
+
+        // Refresh from server in background (retries gently if a free server is waking up).
         for (let attempt = 0; attempt < 15; attempt++) {
           try {
             await refreshUser();
             registerForPush();
+            flushOutbox();
             break;
           } catch {
-            if (!(await loadToken())) break; // the token was rejected, so we are logged out
+            if (!(await loadToken())) break; // 401 rejected token
             await new Promise((resolve) => setTimeout(resolve, 4000));
           }
         }

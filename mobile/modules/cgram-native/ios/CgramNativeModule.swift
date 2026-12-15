@@ -40,5 +40,27 @@ public class CgramNativeModule: Module {
         ]
       ]
     }
+
+    Function("copyToClipboard") { (text: String) -> Bool in
+      UIPasteboard.general.string = text
+      return true
+    }
+
+    Function("haptic") { (style: String) -> Bool in
+      DispatchQueue.main.async {
+        let s: UIImpactFeedbackGenerator.FeedbackStyle = style == "heavy" ? .heavy : (style == "medium" ? .medium : .light)
+        let gen = UIImpactFeedbackGenerator(style: s)
+        gen.impactOccurred()
+      }
+      return true
+    }
+
+    Function("isIgnoringBatteryOptimizations") { () -> Bool in
+      return true
+    }
+
+    Function("openBatterySettings") { () -> Bool in
+      return false
+    }
   }
 }

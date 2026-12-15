@@ -1,17 +1,23 @@
 package com.cgram.nativebridge
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
 import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.Ringtone
 import android.media.RingtoneManager
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.VibrationAttributes
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
+import android.provider.Settings
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
@@ -213,6 +219,74 @@ class CgramNativeModule : Module() {
 
     Function("getSystemPalette") {
       systemPalette()
+    }
+
+    Function("copyToClipboard") { text: String ->
+      val c = ctx ?: return@Function false
+      mainHandler.post {
+        try {
+          val cm = c.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+          cm?.setPrimaryClip(ClipData.newPlainText("Cgram", text))
+        } catch (_: Exception) {}
+      }
+      true
+    }
+
+    Function("haptic") { style: String ->
+      val v = vibrator() ?: return@Function false
+      try {
+        val ms = when (style) {
+          "heavy" -> 35L
+          "medium" -> 20L
+          else -> 10L
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          val effect = when (style) {
+            "heavy" -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_HEAVY_CLICK)
+            "medium" -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_CLICK)
+            else -> VibrationEffect.createPredefined(VibrationEffect.EFFECT_TICK)
+          }
+          v.vibrate(effect)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+          v.vibrate(VibrationEffect.createOneShot(ms, VibrationEffect.DEFAULT_AMPLITUDE))
+        } else {
+          @Suppress("DEPRECATION")
+          v.vibrate(ms)
+        }
+        true
+      } catch (_: Exception) {
+        false
+      }
+    }
+
+    Function("isIgnoringBatteryOptimizations") {
+      val c = ctx ?: return@Function true
+      if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return@Function true
+      val pm = c.getSystemService(Context.POWER_SERVICE) as? PowerManager
+      pm?.isIgnoringBatteryOptimizations(c.packageName) ?: true
+    }
+
+    Function("openBatterySettings") {
+      val c = ctx ?: return@Function false
+      try {
+        val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+          Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${c.packageName}"))
+        } else {
+          Intent(Settings.ACTION_SETTINGS)
+        }
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        c.startActivity(intent)
+        true
+      } catch (_: Exception) {
+        try {
+          val fallback = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+          fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+          c.startActivity(fallback)
+          true
+        } catch (_: Exception) {
+          false
+        }
+      }
     }
 
     OnDestroy {

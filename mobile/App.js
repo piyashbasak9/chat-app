@@ -1,4 +1,4 @@
-// Navigation: logged out -> auth screens. Logged in -> 3 tabs (Chats, People, Profile) + chat / user pages.
+// Navigation: logged out -> auth screens. Logged in -> 3 tabs (Chats, People, Profile) + chat / call / settings pages + InAppBanner + IncomingCall.
 import { Ionicons } from "@expo/vector-icons";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { DefaultTheme, DarkTheme, NavigationContainer, createNavigationContainerRef } from "@react-navigation/native";
@@ -9,13 +9,25 @@ import { ActivityIndicator, AppState, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { api } from "./src/api";
 import { AuthProvider, useAuth } from "./src/auth";
+import InAppBanner from "./src/components/InAppBanner";
 import IncomingCall from "./src/components/IncomingCall";
-import { getOpenConversation, hasRemotePush, listenForNotificationTaps, registerForPush, showLocalNotification } from "./src/notifications";
+import {
+  clearChatNotifications,
+  emitInAppBanner,
+  getOpenConversation,
+  hasRemotePush,
+  listenForNotificationTaps,
+  registerForPush,
+  setAppBadge,
+  showLocalNotification,
+} from "./src/notifications";
 import { ForgotScreen, LoginScreen, RegisterScreen, VerifyScreen } from "./src/screens/AuthScreens";
 import CallScreen from "./src/screens/CallScreen";
 import ChatScreen from "./src/screens/ChatScreen";
 import HomeScreen from "./src/screens/HomeScreen";
+import NotificationSettingsScreen from "./src/screens/NotificationSettingsScreen";
 import ProfileScreen from "./src/screens/ProfileScreen";
+import StarredMessagesScreen from "./src/screens/StarredMessagesScreen";
 import UserDetailScreen from "./src/screens/UserDetailScreen";
 import UsersScreen from "./src/screens/UsersScreen";
 import { ThemeProvider, useTheme } from "./src/theme";
@@ -27,23 +39,43 @@ const navigationRef = createNavigationContainerRef();
 function MainTabs() {
   const { c } = useTheme();
   const [unread, setUnread] = useState(0);
-  const seenUnread = useRef(null); // { [conversationId]: unreadCount } for local notification fallback
+  const seenUnread = useRef(null);
 
-  // Refresh unread badge every 5 seconds and fire native local notifications when remote FCM push isn't active yet.
   useEffect(() => {
     const load = async () => {
       try {
         const chats = await api("/conversations/");
         const total = chats.reduce((sum, chat) => sum + (chat.unread || 0), 0);
         setUnread(total);
-        if (seenUnread.current && !hasRemotePush()) {
+        setAppBadge(total);
+
+        if (seenUnread.current) {
           for (const chat of chats) {
             const prev = seenUnread.current[chat.id] || 0;
-            if (chat.unread > prev && chat.id !== getOpenConversation()) {
+            // Clear OS notifications if read on another device.
+            if (prev > 0 && chat.unread === 0) clearChatNotifications(chat.id);
+            // Fire local notification + in-app banner when new unread arrives in an unmuted chat we aren't reading.
+            if (!hasRemotePush() && !chat.is_muted && chat.unread > prev && chat.id !== getOpenConversation()) {
+              const data = {
+                type: "message",
+                conversation_id: chat.id,
+                message_id: chat.last_message_id || null,
+                sender_id: chat.other.id,
+                sender_name: chat.other.name,
+                sender_avatar: chat.other.avatar || null,
+              };
+              emitInAppBanner({
+                conversationId: chat.id,
+                messageId: chat.last_message_id || null,
+                title: chat.other.name,
+                body: chat.last_message || "New message",
+                avatar: chat.other.avatar || null,
+                other: chat.other,
+              });
               showLocalNotification({
                 title: chat.other.name,
                 body: chat.last_message || "New message",
-                data: { type: "message", conversation_id: chat.id, sender_id: chat.other.id, sender_name: chat.other.name },
+                data,
                 channelId: "messages",
               });
             }
@@ -89,9 +121,20 @@ function Root() {
   const { c } = useTheme();
   const { user, loading } = useAuth();
 
-  // Tapping a notification opens the chat.
+  // Tapping a notification opens that exact chat (and scrolls to the new message); Call back starts a call.
   useEffect(
-    () => listenForNotificationTaps((conversationId, other) => navigationRef.isReady() && navigationRef.navigate("Chat", { conversationId, other })),
+    () =>
+      listenForNotificationTaps({
+        openChat: (conversationId, other, jumpToMessageId) =>
+          navigationRef.isReady() && navigationRef.navigate("Chat", { conversationId, other, jumpToMessageId }),
+        callBack: async (callerId, video) => {
+          if (!navigationRef.isReady()) return;
+          try {
+            const call = await api("/calls/", { method: "POST", body: { user_id: callerId, video } });
+            navigationRef.navigate("Call", { call });
+          } catch {}
+        },
+      }),
     []
   );
 
@@ -99,7 +142,6 @@ function Root() {
 
   const header = { headerStyle: { backgroundColor: c.card }, headerTitleStyle: { color: c.text }, headerTintColor: c.primary };
 
-  // Logged in but profile is empty -> ask for it first.
   if (user && !user.name) {
     return (
       <Stack.Navigator screenOptions={{ headerShown: false }}>
@@ -110,24 +152,27 @@ function Root() {
 
   return (
     <>
-    <Stack.Navigator screenOptions={user ? header : { headerShown: false }}>
-      {user ? (
-        <>
-          <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
-          <Stack.Screen name="Call" component={CallScreen} options={{ headerShown: false, gestureEnabled: false }} />
-          <Stack.Screen name="Chat" component={ChatScreen} options={{ title: "" }} />
-          <Stack.Screen name="UserDetail" component={UserDetailScreen} options={{ title: "Profile" }} />
-        </>
-      ) : (
-        <>
-          <Stack.Screen name="Login" component={LoginScreen} />
-          <Stack.Screen name="Register" component={RegisterScreen} />
-          <Stack.Screen name="Verify" component={VerifyScreen} />
-          <Stack.Screen name="Forgot" component={ForgotScreen} />
-        </>
-      )}
-    </Stack.Navigator>
-    {user && <IncomingCall navigationRef={navigationRef} />}
+      <Stack.Navigator screenOptions={user ? header : { headerShown: false }}>
+        {user ? (
+          <>
+            <Stack.Screen name="Main" component={MainTabs} options={{ headerShown: false }} />
+            <Stack.Screen name="Call" component={CallScreen} options={{ headerShown: false, gestureEnabled: false }} />
+            <Stack.Screen name="Chat" component={ChatScreen} options={{ title: "" }} />
+            <Stack.Screen name="UserDetail" component={UserDetailScreen} options={{ title: "Profile" }} />
+            <Stack.Screen name="NotificationSettings" component={NotificationSettingsScreen} options={{ title: "Notifications & Battery" }} />
+            <Stack.Screen name="StarredMessages" component={StarredMessagesScreen} options={{ title: "Starred Messages" }} />
+          </>
+        ) : (
+          <>
+            <Stack.Screen name="Login" component={LoginScreen} />
+            <Stack.Screen name="Register" component={RegisterScreen} />
+            <Stack.Screen name="Verify" component={VerifyScreen} />
+            <Stack.Screen name="Forgot" component={ForgotScreen} />
+          </>
+        )}
+      </Stack.Navigator>
+      {user && <InAppBanner navigationRef={navigationRef} />}
+      {user && <IncomingCall navigationRef={navigationRef} />}
     </>
   );
 }

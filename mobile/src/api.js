@@ -2,6 +2,7 @@
 import { File } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
 import { API_URL } from "./config";
+import { reportOffline, reportOnline } from "./network";
 
 let token = null;
 let onLoggedOut = () => {};
@@ -37,13 +38,19 @@ export async function api(path, { method = "GET", body, form } = {}) {
   try {
     res = await fetch(`${API_URL}/api${path}`, { method, headers, body: form || (body ? JSON.stringify(body) : undefined) });
   } catch {
-    throw new Error("Can't reach the server. Check your internet connection.");
+    reportOffline();
+    const err = new Error("Can't reach the server. Check your internet connection.");
+    err.isNetworkError = true;
+    throw err;
   }
+  reportOnline();
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && token) onLoggedOut(); // token no longer valid
-    throw new Error(errorText(data));
+    const err = new Error(errorText(data));
+    err.status = res.status;
+    throw err;
   }
   return data;
 }

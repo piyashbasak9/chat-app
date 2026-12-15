@@ -35,20 +35,83 @@ class Conversation(models.Model):
 class Message(models.Model):
     conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="messages")
     sender = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    client_id = models.CharField(max_length=64, blank=True, db_index=True)
     text = models.TextField(blank=True)
     image = models.ImageField(upload_to=random_upload_path, null=True, blank=True)
     audio = models.FileField(upload_to=random_upload_path, null=True, blank=True)
+    reply_to = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
+    forwarded = models.BooleanField(default=False)
+    edited_at = models.DateTimeField(null=True, blank=True)
+    deleted_for_everyone = models.BooleanField(default=False)
+    pinned_at = models.DateTimeField(null=True, blank=True)
+    deleted_for = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="+")
+    starred_by = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name="starred_messages")
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+    delivered_at = models.DateTimeField(null=True, blank=True)
     read_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
-        ordering = ["id"]
+        ordering = ["created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["conversation", "sender", "client_id"],
+                condition=~Q(client_id=""),
+                name="unique_client_id_per_sender_chat",
+            )
+        ]
 
     def preview(self):
         """Short text for the chat list and for notifications."""
+        if self.deleted_for_everyone:
+            return "🚫 This message was deleted"
         if self.text:
             return self.text[:80]
         return "📷 Photo" if self.image else "🎤 Voice message"
+
+
+class MessageReaction(models.Model):
+    """One emoji reaction per user on a message."""
+
+    message = models.ForeignKey(Message, on_delete=models.CASCADE, related_name="reactions")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    emoji = models.CharField(max_length=16)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["message", "user"], name="one_reaction_per_user_msg")]
+
+
+class ChatActivity(models.Model):
+    """Short-lived typing / recording audio state per user in a conversation."""
+
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="activities")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    action = models.CharField(max_length=16, blank=True)  # "", "typing", "recording"
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["conversation", "user"], name="one_activity_per_user_chat")]
+
+
+class ChatPreference(models.Model):
+    """Per-user settings for a conversation: mute, pin, archive, mark-as-unread, custom tone/vibration."""
+
+    conversation = models.ForeignKey(Conversation, on_delete=models.CASCADE, related_name="preferences")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    muted_until = models.DateTimeField(null=True, blank=True)  # far future = always muted
+    pinned_at = models.DateTimeField(null=True, blank=True)
+    archived = models.BooleanField(default=False)
+    marked_unread = models.BooleanField(default=False)
+    custom_tone = models.CharField(max_length=40, blank=True)
+    custom_vibrate = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["conversation", "user"], name="one_pref_per_user_chat")]
+
+    @property
+    def is_muted(self):
+        return bool(self.muted_until and self.muted_until > timezone.now())
 
 
 class Call(models.Model):

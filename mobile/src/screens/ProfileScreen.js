@@ -12,7 +12,7 @@ import { ImageViewer } from "./UserDetailScreen";
 
 const PICKER = { mediaTypes: ["images"], quality: 0.7 };
 
-export default function ProfileScreen({ setup }) {
+export default function ProfileScreen({ setup, navigation }) {
   const { c, mode, setMode } = useTheme();
   const { user, refreshUser, signOut } = useAuth();
   const { width } = useWindowDimensions();
@@ -206,7 +206,10 @@ export default function ProfileScreen({ setup }) {
             ))}
           </View>
 
-          <Button title="Log out" kind="secondary" onPress={signOut} style={{ marginTop: 30 }} />
+          <Button title="⭐  Starred messages" kind="secondary" onPress={() => navigation?.navigate("StarredMessages")} style={{ marginTop: 22 }} />
+          <Button title="🔔  Notifications & Background Help" kind="secondary" onPress={() => navigation?.navigate("NotificationSettings")} style={{ marginTop: 10 }} />
+
+          <Button title="Log out" kind="secondary" onPress={signOut} style={{ marginTop: 24 }} />
           <Button title="Delete my account" kind="danger" onPress={deleteAccount} style={{ marginTop: 10, borderWidth: 0 }} />
         </View>
       )}

@@ -123,6 +123,21 @@ export function startRingback() {
   } catch {}
 }
 
+// Light native haptic feedback for send, swipe-reply, long-press, and reactions.
+export function haptic(style = "light") {
+  try {
+    CgramNative?.haptic?.(style);
+  } catch {}
+}
+
+export function copyText(text) {
+  try {
+    return !!CgramNative?.copyToClipboard?.(String(text || ""));
+  } catch {
+    return false;
+  }
+}
+
 // A new message arrived in the chat I am reading: phone's native notification sound, obeying silent / vibrate mode.
 export async function playMessageSound() {
   try {

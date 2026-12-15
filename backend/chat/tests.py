@@ -343,3 +343,134 @@ class AppFlowTests(APITestCase):
         self.assertEqual(request.full_url, "https://api.brevo.com/v3/smtp/email")
         self.assertIn(b"to@x.com", request.data)
         self.assertIn(b"me@x.com", request.data)
+
+    def test_message_dedupe_delivery_and_pagination(self):
+        t1, t2 = self.register("p1@x.com"), self.register("p2@x.com")
+        for t, name in ((t1, "One"), (t2, "Two")):
+            self.login_as(t)
+            self.client.patch("/api/me/", {"name": name})
+        u2 = User.objects.get(email="p2@x.com")
+
+        self.login_as(t1)
+        chat = self.client.post("/api/conversations/", {"user_id": u2.id}).data
+        url = f"/api/conversations/{chat['id']}/messages/"
+        # Duplicate client_id must return the same message without duplicating it.
+        m1 = self.client.post(url, {"text": "first", "client_id": "cid-1"})
+        m1_dup = self.client.post(url, {"text": "first", "client_id": "cid-1"})
+        self.assertEqual(m1.status_code, 201)
+        self.assertEqual(m1_dup.status_code, 200)
+        self.assertEqual(m1.data["id"], m1_dup.data["id"])
+        for i in range(2, 6):
+            self.client.post(url, {"text": f"msg-{i}", "client_id": f"cid-{i}"})
+
+        # Before recipient checks anything, status is "sent" (not delivered/read).
+        self.assertEqual(self.client.get(url).data["delivered_up_to"], 0)
+        self.assertEqual(self.client.get("/api/conversations/").data[0]["last_message_status"], "sent")
+
+        # Recipient fetching chat list marks messages as delivered (not yet read).
+        self.login_as(t2)
+        self.client.get("/api/conversations/")
+        self.login_as(t1)
+        res = self.client.get(url).data
+        self.assertGreater(res["delivered_up_to"], 0)
+        self.assertEqual(res["read_up_to"], 0)
+        self.assertEqual(self.client.get("/api/conversations/").data[0]["last_message_status"], "delivered")
+
+        # Pagination: limit=2 returns latest 2 + has_more=True; ?before= loads older page.
+        page1 = self.client.get(url + "?limit=2").data
+        self.assertTrue(page1["has_more"])
+        self.assertEqual([m["text"] for m in page1["messages"]], ["msg-4", "msg-5"])
+        page2 = self.client.get(url + f"?before={page1['messages'][0]['id']}&limit=2").data
+        self.assertTrue(page2["has_more"])
+        self.assertEqual([m["text"] for m in page2["messages"]], ["msg-2", "msg-3"])
+        page3 = self.client.get(url + f"?before={page2['messages'][0]['id']}&limit=2").data
+        self.assertFalse(page3["has_more"])
+        self.assertEqual([m["text"] for m in page3["messages"]], ["first"])
+
+    def test_phase2_reply_edit_delete_react_star_pin_forward_typing_search(self):
+        from datetime import timedelta
+        from django.utils import timezone
+
+        t1, t2, t3 = self.register("a2@x.com"), self.register("b2@x.com"), self.register("c2@x.com")
+        for t, name in ((t1, "Ann"), (t2, "Bob"), (t3, "Cal")):
+            self.login_as(t)
+            self.client.patch("/api/me/", {"name": name})
+        bob = User.objects.get(email="b2@x.com")
+        cal = User.objects.get(email="c2@x.com")
+
+        self.login_as(t1)
+        chat12 = self.client.post("/api/conversations/", {"user_id": bob.id}).data
+        chat13 = self.client.post("/api/conversations/", {"user_id": cal.id}).data
+        url = f"/api/conversations/{chat12['id']}/messages/"
+
+        m1 = self.client.post(url, {"text": "hello world"}).data
+        m2 = self.client.post(url, {"text": "replying!", "reply_to": m1["id"]}).data
+        self.assertEqual(m2["reply_preview"]["id"], m1["id"])
+        self.assertEqual(m2["reply_preview"]["preview"], "hello world")
+
+        # Edit within 15 min succeeds; older than 15 min fails.
+        edited = self.client.patch(f"/api/messages/{m1['id']}/", {"text": "hello edited"}, format="json")
+        self.assertEqual(edited.status_code, 200)
+        self.assertIsNotNone(edited.data["edited_at"])
+        Message.objects.filter(pk=m1["id"]).update(created_at=timezone.now() - timedelta(minutes=20))
+        self.assertEqual(self.client.patch(f"/api/messages/{m1['id']}/", {"text": "too late"}, format="json").status_code, 400)
+
+        # React, star, pin, search, forward.
+        reacted = self.client.post(f"/api/messages/{m1['id']}/react/", {"emoji": "❤️"}, format="json").data
+        self.assertEqual(reacted["reactions"], [{"emoji": "❤️", "count": 1, "mine": True}])
+        starred = self.client.post(f"/api/messages/{m1['id']}/star/").data
+        self.assertTrue(starred["is_starred"])
+        self.assertEqual(len(self.client.get("/api/messages/starred/").data), 1)
+        pinned = self.client.post(f"/api/messages/{m1['id']}/pin/").data
+        self.assertIsNotNone(pinned["pinned_at"])
+        self.assertEqual(len(self.client.get(url + "?search=edited").data["messages"]), 1)
+
+        fwd = self.client.post("/api/messages/forward/", {"message_ids": [m1["id"]], "conversation_ids": [chat13["id"]]}, format="json")
+        self.assertEqual((fwd.status_code, fwd.data["forwarded"]), (201, 1))
+
+        # Typing indicator shows for the other participant.
+        self.client.post(f"/api/conversations/{chat12['id']}/typing/", {"action": "typing"}, format="json")
+        self.login_as(t2)
+        self.assertEqual(self.client.get(url).data["typing_text"], "typing…")
+
+        # Delete for me hides only for Bob; delete for everyone clears for both.
+        self.assertEqual(self.client.delete(f"/api/messages/{m2['id']}/?scope=me").status_code, 204)
+        self.assertNotIn(m2["id"], [m["id"] for m in self.client.get(url).data["messages"]])
+        self.login_as(t1)
+        self.assertIn(m2["id"], [m["id"] for m in self.client.get(url).data["messages"]])
+        deleted = self.client.delete(f"/api/messages/{m2['id']}/?scope=everyone").data
+        self.assertTrue(deleted["deleted_for_everyone"])
+        self.assertEqual(deleted["text"], "")
+
+    def test_phase3_chat_mute_pin_archive_and_suppresses_push(self):
+        t1, t2 = self.register("n1@x.com"), self.register("n2@x.com")
+        for t, name in ((t1, "Nia"), (t2, "Neo")):
+            self.login_as(t)
+            self.client.patch("/api/me/", {"name": name})
+        neo = User.objects.get(email="n2@x.com")
+        neo.push_token = "ExponentPushToken[test]"
+        neo.save(update_fields=["push_token"])
+
+        self.login_as(t1)
+        chat = self.client.post("/api/conversations/", {"user_id": neo.id}).data
+        self.client.post(f"/api/conversations/{chat['id']}/messages/", {"text": "hi"})
+
+        # Neo mutes the chat for 8 hours -> next message must not push.
+        self.login_as(t2)
+        pref = self.client.patch(f"/api/conversations/{chat['id']}/preferences/", {"mute": "8h", "pin": True}, format="json").data
+        self.assertTrue(pref["is_muted"])
+        self.assertTrue(pref["is_pinned"])
+
+        self.login_as(t1)
+        with patch("chat.views.notify") as mock_notify:
+            self.client.post(f"/api/conversations/{chat['id']}/messages/", {"text": "quiet"})
+            mock_notify.assert_not_called()
+
+        # Unmuting re-enables push.
+        self.login_as(t2)
+        pref2 = self.client.patch(f"/api/conversations/{chat['id']}/preferences/", {"mute": "off"}, format="json").data
+        self.assertFalse(pref2["is_muted"])
+        self.login_as(t1)
+        with patch("chat.views.notify") as mock_notify:
+            self.client.post(f"/api/conversations/{chat['id']}/messages/", {"text": "loud"})
+            mock_notify.assert_called_once()

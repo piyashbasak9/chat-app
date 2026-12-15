@@ -31,7 +31,7 @@ def _send(user_id, payload):
         logger.warning("Expo push request error for user %s: %s", user_id, exc)
 
 
-def notify(user, title, body, data=None, channel="messages", ttl=None):
+def notify(user, title, body, data=None, channel="messages", ttl=None, category=None):
     if not user.push_token:
         return
     payload = {
@@ -45,4 +45,6 @@ def notify(user, title, body, data=None, channel="messages", ttl=None):
     }
     if ttl is not None:
         payload["ttl"] = ttl
+    if category:
+        payload["categoryId"] = category
     threading.Thread(target=_send, args=(user.pk, payload), daemon=True).start()
