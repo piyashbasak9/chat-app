@@ -90,6 +90,7 @@ export default function ChatScreen({ route, navigation }) {
   const lastServerTime = useRef("");
   const initialized = useRef(false);
   const nearBottom = useRef(true);
+  const justSent = useRef(false);
   const lastTypingSent = useRef(0);
   const typingClearTimer = useRef(null);
 
@@ -236,7 +237,7 @@ export default function ChatScreen({ route, navigation }) {
   const listItems = useMemo(() => {
     const confirmedClientIds = new Set(messages.map((m) => m.client_id).filter(Boolean));
     const pending = outbox.filter((o) => !confirmedClientIds.has(o.client_id));
-    const all = [...messages, ...pending];
+    const all = dedupeAndSortMessages(messages, pending);
     const unreadCutoffIndex = initialUnread > 0 && all.length >= initialUnread ? all.length - initialUnread : -1;
 
     const chronological = [];
@@ -250,7 +251,7 @@ export default function ChatScreen({ route, navigation }) {
       if (idx === unreadCutoffIndex) {
         chronological.push({ _type: "unread", key: "unread_divider", count: initialUnread });
       }
-      chronological.push({ _type: "msg", key: msg.id != null ? String(msg.id) : msg.client_id, msg });
+      chronological.push({ _type: "msg", key: msg.client_id || String(msg.id), msg });
     });
     return chronological.reverse();
   }, [messages, outbox, initialUnread]);
@@ -519,8 +520,12 @@ export default function ChatScreen({ route, navigation }) {
     setReplyTo(null);
     onChangeText("");
     setInitialUnread(0);
+    nearBottom.current = true;
+    justSent.current = true;
+    setShowScrollBtn(false);
+    setNewBelowCount(0);
     await enqueueMessage({ conversationId, sender: user.id, text: body, replyToId: replyId });
-    if (nearBottom.current) listRef.current?.scrollToOffset({ offset: 0, animated: true });
+    requestAnimationFrame(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
   };
 
   const attachPhoto = () =>
@@ -541,7 +546,11 @@ export default function ChatScreen({ route, navigation }) {
       haptic("light");
       const replyId = replyTo?.id || null;
       setReplyTo(null);
+      nearBottom.current = true;
+      justSent.current = true;
+      setShowScrollBtn(false);
       await enqueueMessage({ conversationId, sender: user.id, localImageUri: result.assets[0].uri, replyToId: replyId });
+      requestAnimationFrame(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
     }
   };
 
@@ -573,7 +582,11 @@ export default function ChatScreen({ route, navigation }) {
       haptic("light");
       const replyId = replyTo?.id || null;
       setReplyTo(null);
+      nearBottom.current = true;
+      justSent.current = true;
+      setShowScrollBtn(false);
       await enqueueMessage({ conversationId, sender: user.id, localAudioUri: uri, replyToId: replyId });
+      requestAnimationFrame(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
     }
   };
 
@@ -589,7 +602,10 @@ export default function ChatScreen({ route, navigation }) {
   const insets = useSafeAreaInsets();
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   useEffect(() => {
-    const show = Keyboard.addListener("keyboardDidShow", () => setKeyboardOpen(true));
+    const show = Keyboard.addListener("keyboardDidShow", () => {
+      setKeyboardOpen(true);
+      if (nearBottom.current) requestAnimationFrame(() => listRef.current?.scrollToOffset({ offset: 0, animated: false }));
+    });
     const hide = Keyboard.addListener("keyboardDidHide", () => setKeyboardOpen(false));
     return () => {
       show.remove();
@@ -668,7 +684,12 @@ export default function ChatScreen({ route, navigation }) {
           keyboardShouldPersistTaps="handled"
           onEndReached={loadOlder}
           onEndReachedThreshold={0.25}
-          maintainVisibleContentPosition={{ minIndexForVisible: 0 }}
+          onContentSizeChange={() => {
+            if (justSent.current) {
+              justSent.current = false;
+              listRef.current?.scrollToOffset({ offset: 0, animated: true });
+            }
+          }}
           onScrollToIndexFailed={() => {}}
           onScroll={(e) => {
             const y = e.nativeEvent.contentOffset.y;

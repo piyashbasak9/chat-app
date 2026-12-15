@@ -43,13 +43,15 @@ export async function api(path, { method = "GET", body, form } = {}) {
     err.isNetworkError = true;
     throw err;
   }
-  reportOnline();
+  if (res.status >= 502 && res.status <= 504) reportOffline();
+  else reportOnline();
   if (res.status === 204) return null;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     if (res.status === 401 && token) onLoggedOut(); // token no longer valid
     const err = new Error(errorText(data));
     err.status = res.status;
+    err.isTransient = res.status >= 500 || res.status === 408 || res.status === 429;
     throw err;
   }
   return data;

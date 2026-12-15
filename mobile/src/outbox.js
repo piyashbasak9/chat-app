@@ -5,7 +5,16 @@ import { getOutboxSync, loadOutbox, mergeCachedMessages, saveOutbox } from "./st
 
 const listeners = new Set();
 let flushing = false;
+let retryTimer = null;
 let seq = 0;
+
+function scheduleRetry() {
+  if (retryTimer) return;
+  retryTimer = setTimeout(() => {
+    retryTimer = null;
+    if (getOutboxSync().some((i) => i.localStatus === "sending")) flushOutbox();
+  }, 5000);
+}
 
 function emit() {
   const snap = [...getOutboxSync()];
@@ -81,11 +90,12 @@ export async function flushOutbox() {
         await saveOutbox(getOutboxSync().filter((item) => item.client_id !== pending.client_id));
         emit();
       } catch (e) {
-        if (e?.isNetworkError) {
-          // Stay queued as "sending" and wait for reconnect.
+        if (e?.isNetworkError || e?.isTransient) {
+          // Temporary offline / server restart (500/502/503/504): keep queued and retry automatically.
+          scheduleRetry();
           break;
         }
-        // Server rejected (e.g. blocked / too big) -> mark failed so user can retry or delete.
+        // Permanent 4xx rejection (e.g. blocked / too big) -> mark failed so user can retry or delete.
         const next = getOutboxSync().map((item) =>
           item.client_id === pending.client_id ? { ...item, localStatus: "failed", error: e?.message || "Failed to send" } : item
         );
