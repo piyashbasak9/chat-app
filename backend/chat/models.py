@@ -57,8 +57,10 @@ class Call(models.Model):
     caller = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
     callee = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
     video = models.BooleanField(default=False)
-    status = models.CharField(max_length=10, default="ringing")  # ringing, accepted, declined, ended
+    status = models.CharField(max_length=10, default="ringing")  # ringing, accepted, declined, ended, missed
     created_at = models.DateTimeField(auto_now_add=True)
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    logged = models.BooleanField(default=False)  # True once written as a message in the conversation
 
     @property
     def room(self):
@@ -68,3 +70,14 @@ class Call(models.Model):
         """Like status, but a ringing call that nobody answered in time is "missed"."""
         too_old = timezone.now() - self.created_at > timedelta(seconds=settings.CALL_RING_SECONDS)
         return "missed" if self.status == "ringing" and too_old else self.status
+
+    def summary(self, now=None):
+        """Short message saved in the conversation when a call finishes."""
+        icon = "📹" if self.video else "📞"
+        kind = "Video call" if self.video else "Audio call"
+        if self.accepted_at:
+            secs = max(1, int(((now or timezone.now()) - self.accepted_at).total_seconds()))
+            return f"{icon} {kind} · {secs // 60}:{secs % 60:02d}"
+        if self.current_status() == "declined":
+            return f"{icon} Declined {kind.lower()}"
+        return f"{icon} Missed {kind.lower()}"

@@ -157,8 +157,14 @@ export default function ChatScreen({ route, navigation }) {
 
   const stopRecording = async (shouldSend) => {
     await recorder.stop();
-    await setAudioModeAsync({ allowsRecording: false });
-    if (shouldSend && recorder.uri) sendFile("audio", recorder.uri, "voice.m4a", "audio/mp4");
+    const uri = recorder.uri;
+    await setAudioModeAsync({
+      allowsRecording: false,
+      playsInSilentMode: true,
+      shouldRouteThroughEarpiece: false,
+      interruptionMode: "mixWithOthers",
+    });
+    if (shouldSend && uri) sendFile("audio", uri, "voice.m4a", "audio/mp4");
   };
 
   // ---- screen ----

@@ -1,0 +1,7 @@
+{
+  "name": "cgram-native",
+  "version": "1.0.0",
+  "description": "Native ringtone, notification sound, ringer mode, and system Material You theme for Cgram",
+  "main": "index.js",
+  "license": "MIT"
+}

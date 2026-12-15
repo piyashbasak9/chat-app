@@ -5,16 +5,19 @@ import hashlib
 import hmac
 import json
 import time
+from datetime import timedelta
 
 from django.conf import settings
+from django.db.models import Q
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.models import Block, User
 
-from .models import Call
+from .models import Call, Conversation, Message
 from .push import notify
 
 
@@ -40,6 +43,27 @@ def livekit_token(call, user):
     )
     signature = hmac.new(settings.LIVEKIT_API_SECRET.encode(), f"{header}.{payload}".encode(), hashlib.sha256).digest()
     return f"{header}.{payload}.{b64(signature)}"
+
+
+def log_call(call):
+    """Save a call-history message into the conversation once (atomic so concurrent hang-ups never double-log)."""
+    if not Call.objects.filter(pk=call.pk, logged=False).update(logged=True):
+        return
+    call.logged = True
+    chat = Conversation.between(call.caller, call.callee)
+    message = Message.objects.create(conversation=chat, sender=call.caller, text=call.summary())
+    chat.updated_at = message.created_at
+    chat.save(update_fields=["updated_at"])
+
+
+def expire_missed_calls(user):
+    """Finalize any timed-out ringing calls involving `user` so missed calls appear in their chat."""
+    cutoff = timezone.now() - timedelta(seconds=settings.CALL_RING_SECONDS)
+    expired = Call.objects.filter(Q(caller=user) | Q(callee=user), status="ringing", created_at__lt=cutoff).select_related("caller", "callee")
+    for call in expired:
+        call.status = "missed"
+        call.save(update_fields=["status"])
+        log_call(call)
 
 
 def call_info(call, me, request, with_token=False):
@@ -68,16 +92,27 @@ class CallListView(APIView):
         other = get_object_or_404(User, pk=request.data.get("user_id"), is_verified=True)
         if other == me or other.pk in Block.hidden_ids(me):
             return Response({"detail": "You can't call this person."}, status=status.HTTP_403_FORBIDDEN)
-        Call.objects.filter(caller=me, status="ringing").update(status="ended")  # one ringing call at a time
+        for old in Call.objects.filter(caller=me, status="ringing").select_related("caller", "callee"):
+            old.status = "ended"
+            old.save(update_fields=["status"])
+            log_call(old)
         call = Call.objects.create(caller=me, callee=other, video=bool(request.data.get("video")))
         kind = "video" if call.video else "audio"
-        notify(other, f"{me.name or 'Someone'} is calling you", f"Incoming {kind} call. Open Cgram to answer.", {"type": "call", "call_id": call.id}, channel="calls")
+        notify(
+            other,
+            f"{me.name or 'Someone'} is calling you",
+            f"Incoming {kind} call. Tap to answer.",
+            {"type": "call", "call_id": call.id, "caller_id": me.id, "caller_name": me.name or "Someone", "video": call.video},
+            channel="calls",
+            ttl=settings.CALL_RING_SECONDS,
+        )
         return Response(call_info(call, me, request, with_token=True))
 
 
 class IncomingCallView(APIView):
     def get(self, request):
         """Calls ringing for me right now (the app asks every few seconds)."""
+        expire_missed_calls(request.user)
         hidden = Block.hidden_ids(request.user)
         calls = Call.objects.filter(callee=request.user, status="ringing").exclude(caller__in=hidden).select_related("caller", "callee")
         return Response([call_info(c, request.user, request) for c in calls if c.current_status() == "ringing"])
@@ -85,7 +120,7 @@ class IncomingCallView(APIView):
 
 class CallDetailView(APIView):
     def get_call(self, request, pk):
-        call = get_object_or_404(Call, pk=pk)
+        call = get_object_or_404(Call.objects.select_related("caller", "callee"), pk=pk)
         if request.user.pk not in (call.caller_id, call.callee_id):
             return None
         return call
@@ -94,6 +129,10 @@ class CallDetailView(APIView):
         call = self.get_call(request, pk)
         if not call:
             return Response(status=status.HTTP_404_NOT_FOUND)
+        if call.status == "ringing" and call.current_status() == "missed":
+            call.status = "missed"
+            call.save(update_fields=["status"])
+            log_call(call)
         return Response(call_info(call, request.user, request))
 
     def post(self, request, pk):
@@ -106,11 +145,13 @@ class CallDetailView(APIView):
             if request.user != call.callee or call.current_status() != "ringing":
                 return Response({"detail": "This call has ended."}, status=status.HTTP_400_BAD_REQUEST)
             call.status = "accepted"
-            call.save()
+            call.accepted_at = timezone.now()
+            call.save(update_fields=["status", "accepted_at"])
             return Response(call_info(call, request.user, request, with_token=True))
         if action in ("decline", "end"):
             if call.status in ("ringing", "accepted"):
                 call.status = "declined" if action == "decline" and request.user == call.callee else "ended"
-                call.save()
+                call.save(update_fields=["status"])
+                log_call(call)
             return Response(call_info(call, request.user, request))
         return Response({"detail": "Unknown action."}, status=status.HTTP_400_BAD_REQUEST)

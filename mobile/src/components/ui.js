@@ -11,6 +11,7 @@ export function Button({ title, onPress, loading, kind = "primary", style }) {
     <Pressable
       onPress={onPress}
       disabled={loading}
+      android_ripple={{ color: filled ? "rgba(255,255,255,0.22)" : c.border }}
       style={[
         {
           backgroundColor: filled ? c.primary : "transparent",
@@ -19,6 +20,7 @@ export function Button({ title, onPress, loading, kind = "primary", style }) {
           paddingVertical: 14,
           borderRadius: 14,
           alignItems: "center",
+          overflow: "hidden",
           opacity: loading ? 0.7 : 1,
         },
         style,
@@ -69,7 +71,8 @@ export function Chip({ title, selected, onPress }) {
   return (
     <Pressable
       onPress={onPress}
-      style={{ paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, marginRight: 8, backgroundColor: selected ? c.primary : c.input }}
+      android_ripple={{ color: selected ? "rgba(255,255,255,0.22)" : c.border }}
+      style={{ paddingHorizontal: 14, paddingVertical: 7, borderRadius: 20, marginRight: 8, overflow: "hidden", backgroundColor: selected ? c.primary : c.input }}
     >
       <Text style={{ color: selected ? c.onPrimary : c.text, fontSize: 14 }}>{title}</Text>
     </Pressable>

@@ -11,6 +11,7 @@ from rest_framework.views import APIView
 
 from accounts.models import Block, User
 
+from .calls import expire_missed_calls
 from .models import Conversation, Message
 from .push import notify
 from .serializers import MessageSerializer
@@ -37,6 +38,7 @@ def conversation_item(conversation, me, request):
 class ConversationListView(APIView):
     def get(self, request):
         """My chats, newest first. ?search= filters by the other person's name."""
+        expire_missed_calls(request.user)
         hidden = Block.hidden_ids(request.user)
         chats = Conversation.for_user(request.user).filter(messages__isnull=False).exclude(user1__in=hidden).exclude(user2__in=hidden).distinct()
         search = request.query_params.get("search", "").strip()
@@ -110,6 +112,7 @@ class MessageListView(APIView):
 
     def get(self, request, pk):
         """New messages. The app asks ?after=<last id it has>; the first call gets the latest PAGE_SIZE."""
+        expire_missed_calls(request.user)
         chat = self.get_chat(request, pk)
         me = request.user
         messages = chat.messages.all()
@@ -153,7 +156,7 @@ class MessageListView(APIView):
             chat.other(request.user),
             title=request.user.name or "New message",
             body=message.preview(),
-            data={"conversation_id": chat.id, "sender_id": request.user.id, "sender_name": request.user.name},
+            data={"type": "message", "conversation_id": chat.id, "sender_id": request.user.id, "sender_name": request.user.name},
         )
         return Response(MessageSerializer(message, context={"request": request}).data, status=status.HTTP_201_CREATED)
 

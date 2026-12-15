@@ -29,7 +29,7 @@ function errorText(data) {
 // api("/me/", { method: "PATCH", body: {...} })   JSON
 // api("/me/photos/", { method: "POST", form })     file upload (FormData)
 export async function api(path, { method = "GET", body, form } = {}) {
-  const headers = {};
+  const headers = { "ngrok-skip-browser-warning": "1" };
   if (token) headers.Authorization = `Token ${token}`;
   if (body) headers["Content-Type"] = "application/json";
 

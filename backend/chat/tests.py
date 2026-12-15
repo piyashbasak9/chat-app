@@ -177,8 +177,12 @@ class AppFlowTests(APITestCase):
 
         self.client.force_authenticate(ann)
         self.assertEqual(self.client.post(f"/api/calls/{started['id']}/", {"action": "end"}).data["status"], "ended")
+        # Ending again (e.g. from the other side) must not create a duplicate call message.
+        self.client.force_authenticate(bob)
+        self.assertEqual(self.client.post(f"/api/calls/{started['id']}/", {"action": "end"}).data["status"], "ended")
 
         # Declined, and unanswered calls become "missed".
+        self.client.force_authenticate(ann)
         second = self.client.post("/api/calls/", {"user_id": bob.id}).data
         self.client.force_authenticate(bob)
         self.assertEqual(self.client.post(f"/api/calls/{second['id']}/", {"action": "decline"}).data["status"], "declined")
@@ -189,6 +193,14 @@ class AppFlowTests(APITestCase):
         self.client.force_authenticate(bob)
         self.assertEqual(self.client.get("/api/calls/incoming/").data, [])
         self.assertEqual(self.client.post(f"/api/calls/{third['id']}/", {"action": "accept"}).status_code, 400)
+
+        # All 3 finished calls were logged once each in the conversation between Ann and Bob.
+        chat = Conversation.between(ann, bob)
+        texts = list(chat.messages.values_list("text", flat=True))
+        self.assertEqual(len(texts), 3)
+        self.assertTrue(texts[0].startswith("📹 Video call · "))
+        self.assertEqual(texts[1], "📞 Declined audio call")
+        self.assertEqual(texts[2], "📞 Missed audio call")
 
         Block.objects.create(blocker=bob, blocked=ann)  # blocked people cannot call
         self.client.force_authenticate(ann)

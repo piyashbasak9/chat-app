@@ -1,27 +1,141 @@
 // Pieces of the chat screen: message bubble, voice message player, emoji panel.
 import { Ionicons } from "@expo/vector-icons";
-import { useAudioPlayer, useAudioPlayerStatus } from "expo-audio";
-import { FlatList, Image, Pressable, Text, View } from "react-native";
+import { createAudioPlayer, setAudioModeAsync } from "expo-audio";
+import { File, Paths } from "expo-file-system";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, FlatList, Image, Pressable, Text, View } from "react-native";
 import { useTheme } from "../theme";
 import { timeOfDay } from "../utils";
 
-function VoiceMessage({ uri, color }) {
-  const player = useAudioPlayer(uri);
-  const status = useAudioPlayerStatus(player);
-  const progress = status.duration ? status.currentTime / status.duration : 0;
+const MEDIA_HEADERS = { "ngrok-skip-browser-warning": "1" };
 
-  const toggle = async () => {
-    if (status.playing) return player.pause();
-    // Finished (or stopped at the very end)? Rewind first, and wait for it, then play again.
-    if (status.didJustFinish || (status.duration && status.currentTime >= status.duration - 0.2)) await player.seekTo(0);
-    player.play();
+// Only one voice message plays at a time.
+let stopCurrentVoice = null;
+
+function releasePlayer(player) {
+  if (!player) return;
+  try {
+    player.pause();
+  } catch {}
+  try {
+    player.remove();
+  } catch {}
+  try {
+    player.release?.();
+  } catch {}
+}
+
+// Download once into app cache (with ngrok header) so voice messages always play reliably without streaming stalls.
+async function resolveVoiceSource(uri, forceRedownload = false) {
+  if (!uri || uri.startsWith("file://")) return uri;
+  try {
+    const filename = (uri.split("/").pop() || "voice.m4a").replace(/[^a-zA-Z0-9._-]/g, "_");
+    const target = new File(Paths.cache, `voice_${filename}`);
+    if (forceRedownload && target.exists) {
+      try {
+        target.delete();
+      } catch {}
+    }
+    if (!target.exists || !target.size) {
+      await File.downloadFileAsync(uri, target, { headers: MEDIA_HEADERS, idempotent: true });
+    }
+    if (target.exists && target.size > 0) return target.uri;
+  } catch {}
+  return { uri, headers: MEDIA_HEADERS };
+}
+
+function VoiceMessage({ uri, color }) {
+  const playerRef = useRef(null);
+  const subRef = useRef(null);
+  const [loading, setLoading] = useState(false);
+  const [state, setState] = useState({ playing: false, currentTime: 0, duration: 0, didJustFinish: false, error: null });
+
+  const cleanup = () => {
+    if (stopCurrentVoice === stopSelf) stopCurrentVoice = null;
+    subRef.current?.remove?.();
+    subRef.current = null;
+    releasePlayer(playerRef.current);
+    playerRef.current = null;
   };
 
-  const seconds = Math.round(status.playing || status.currentTime ? status.currentTime : status.duration || 0);
+  useEffect(() => cleanup, [uri]);
+
+  const stopSelf = () => {
+    try {
+      playerRef.current?.pause();
+    } catch {}
+    setState((s) => ({ ...s, playing: false }));
+  };
+
+  const toggle = async () => {
+    if (loading) return;
+    if (state.playing && playerRef.current) {
+      playerRef.current.pause();
+      setState((s) => ({ ...s, playing: false }));
+      return;
+    }
+
+    if (stopCurrentVoice && stopCurrentVoice !== stopSelf) stopCurrentVoice();
+    stopCurrentVoice = stopSelf;
+
+    // Actively playing a voice message must always play aloud through the speaker, even in vibrate mode.
+    try {
+      await setAudioModeAsync({
+        playsInSilentMode: true,
+        allowsRecording: false,
+        shouldRouteThroughEarpiece: false,
+        interruptionMode: "doNotMix",
+      });
+    } catch {}
+
+    // Reuse an already-healthy loaded player; otherwise (first play or prior error) load fresh.
+    if (playerRef.current && !state.error) {
+      if (state.didJustFinish || (state.duration && state.currentTime >= state.duration - 0.2)) {
+        await playerRef.current.seekTo(0).catch(() => {});
+      }
+      playerRef.current.volume = 1;
+      playerRef.current.play();
+      setState((s) => ({ ...s, playing: true, didJustFinish: false }));
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const hadError = !!state.error;
+      cleanup();
+      const source = await resolveVoiceSource(uri, hadError);
+      const player = createAudioPlayer(source, { updateInterval: 200 });
+      playerRef.current = player;
+      subRef.current = player.addListener("playbackStatusUpdate", (st) => {
+        setState({
+          playing: !!st.playing,
+          currentTime: st.currentTime || 0,
+          duration: st.duration || 0,
+          didJustFinish: !!st.didJustFinish,
+          error: st.error || null,
+        });
+      });
+      player.volume = 1;
+      player.play();
+      setState((s) => ({ ...s, playing: true, didJustFinish: false, error: null }));
+    } catch {
+      cleanup();
+      setState((s) => ({ ...s, playing: false, error: "load_failed" }));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const progress = state.duration ? Math.min(1, state.currentTime / state.duration) : 0;
+  const seconds = Math.round(state.playing || state.currentTime ? state.currentTime : state.duration || 0);
   return (
     <View style={{ flexDirection: "row", alignItems: "center", width: 200 }}>
-      <Pressable onPress={toggle} hitSlop={8}>
-        <Ionicons name={status.playing ? "pause-circle" : "play-circle"} size={38} color={color} />
+      <Pressable onPress={toggle} hitSlop={8} style={{ width: 38, height: 38, alignItems: "center", justifyContent: "center" }}>
+        {loading ? (
+          <ActivityIndicator size="small" color={color} />
+        ) : (
+          <Ionicons name={state.playing ? "pause-circle" : "play-circle"} size={38} color={color} />
+        )}
       </Pressable>
       <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: color + "44", marginHorizontal: 8 }}>
         <View style={{ width: `${progress * 100}%`, height: 4, borderRadius: 2, backgroundColor: color }} />
@@ -55,7 +169,7 @@ export function MessageBubble({ message, mine, read, onOpenImage }) {
     >
       {!!message.image && (
         <Pressable onPress={() => onOpenImage(message.image)}>
-          <Image source={{ uri: message.image }} style={{ width: 220, height: 220, borderRadius: 12, backgroundColor: c.input }} />
+          <Image source={{ uri: message.image, headers: MEDIA_HEADERS }} style={{ width: 220, height: 220, borderRadius: 12, backgroundColor: c.input }} />
         </Pressable>
       )}
       {!!message.audio && <VoiceMessage uri={message.audio} color={textColor} />}

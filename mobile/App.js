@@ -4,13 +4,13 @@ import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { DefaultTheme, DarkTheme, NavigationContainer, createNavigationContainerRef } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { StatusBar } from "expo-status-bar";
-import { useEffect, useState } from "react";
-import { ActivityIndicator, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, AppState, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { api } from "./src/api";
 import { AuthProvider, useAuth } from "./src/auth";
 import IncomingCall from "./src/components/IncomingCall";
-import { listenForNotificationTaps } from "./src/notifications";
+import { getOpenConversation, hasRemotePush, listenForNotificationTaps, registerForPush, showLocalNotification } from "./src/notifications";
 import { ForgotScreen, LoginScreen, RegisterScreen, VerifyScreen } from "./src/screens/AuthScreens";
 import CallScreen from "./src/screens/CallScreen";
 import ChatScreen from "./src/screens/ChatScreen";
@@ -27,13 +27,43 @@ const navigationRef = createNavigationContainerRef();
 function MainTabs() {
   const { c } = useTheme();
   const [unread, setUnread] = useState(0);
+  const seenUnread = useRef(null); // { [conversationId]: unreadCount } for local notification fallback
 
-  // Number on the Chats tab. Refreshed every 8 seconds.
+  // Refresh unread badge every 5 seconds and fire native local notifications when remote FCM push isn't active yet.
   useEffect(() => {
-    const load = () => api("/unread-count/").then((d) => setUnread(d.unread)).catch(() => {});
+    const load = async () => {
+      try {
+        const chats = await api("/conversations/");
+        const total = chats.reduce((sum, chat) => sum + (chat.unread || 0), 0);
+        setUnread(total);
+        if (seenUnread.current && !hasRemotePush()) {
+          for (const chat of chats) {
+            const prev = seenUnread.current[chat.id] || 0;
+            if (chat.unread > prev && chat.id !== getOpenConversation()) {
+              showLocalNotification({
+                title: chat.other.name,
+                body: chat.last_message || "New message",
+                data: { type: "message", conversation_id: chat.id, sender_id: chat.other.id, sender_name: chat.other.name },
+                channelId: "messages",
+              });
+            }
+          }
+        }
+        seenUnread.current = Object.fromEntries(chats.map((chat) => [chat.id, chat.unread || 0]));
+      } catch {}
+    };
     load();
-    const timer = setInterval(load, 8000);
-    return () => clearInterval(timer);
+    const timer = setInterval(load, 5000);
+    const appState = AppState.addEventListener("change", (state) => {
+      if (state === "active") {
+        load();
+        if (!hasRemotePush()) registerForPush();
+      }
+    });
+    return () => {
+      clearInterval(timer);
+      appState.remove();
+    };
   }, []);
 
   const icons = { Chats: "chatbubbles", People: "people", Profile: "person-circle" };

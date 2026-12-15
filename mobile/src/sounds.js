@@ -1,6 +1,7 @@
-// Ringtone (someone calls you), ringback tone (you call someone) and the message sound. One looping sound at a time.
+// Native phone ringtone, native notification sound, ringback tone, and ringer-mode-aware alerts.
 import { createAudioPlayer, setAudioModeAsync } from "expo-audio";
 import { Vibration } from "react-native";
+import CgramNative from "../modules/cgram-native";
 
 const FILES = {
   ringtone: require("../assets/sounds/ringtone.wav"),
@@ -8,7 +9,7 @@ const FILES = {
   message: require("../assets/sounds/message.wav"),
 };
 
-let looping = null; // the ringtone / ringback that is playing now
+let looping = null; // the expo-audio ringtone / ringback playing now
 let vibrateTimer = null;
 let ringToken = 0; // bumped on every start/stop so an async start never plays after stopRinging()
 
@@ -28,9 +29,8 @@ function destroy(player) {
   } catch {}
 }
 
-// Single short pulses on an interval work reliably on all Android and iOS phones (unlike repeating waveform patterns).
-function startVibration() {
-  stopVibration();
+function startFallbackVibration() {
+  stopFallbackVibration();
   const pulse = () => {
     try {
       Vibration.vibrate(600);
@@ -40,7 +40,7 @@ function startVibration() {
   vibrateTimer = setInterval(pulse, 1600);
 }
 
-function stopVibration() {
+function stopFallbackVibration() {
   if (vibrateTimer) {
     clearInterval(vibrateTimer);
     vibrateTimer = null;
@@ -60,7 +60,10 @@ function startLoop(source, options) {
 
 export function stopRinging() {
   ringToken++;
-  stopVibration();
+  try {
+    CgramNative?.stopRingtone?.();
+  } catch {}
+  stopFallbackVibration();
   destroy(looping);
   looping = null;
 }
@@ -89,14 +92,19 @@ export async function resetCallAudio() {
   } catch {}
 }
 
-// Someone is calling me: bundled ringtone on the speaker + steady vibration.
+// Someone is calling me: use the phone's own native ringtone + native ringer mode (normal / vibrate / silent).
 export async function startRingtone() {
   stopRinging();
   const token = ringToken;
-  startVibration();
+  try {
+    if (CgramNative?.startRingtone?.()) return; // Android native RingtoneManager + Vibrator handled it
+  } catch {}
+
+  // Fallback for iOS and Expo Go: obey silent/vibrate mode (playsInSilentMode: false).
+  startFallbackVibration();
   try {
     await setAudioModeAsync({
-      playsInSilentMode: true,
+      playsInSilentMode: false,
       interruptionMode: "mixWithOthers",
       shouldRouteThroughEarpiece: false,
       allowsRecording: false,
@@ -115,9 +123,20 @@ export function startRingback() {
   } catch {}
 }
 
-// A new message arrived in the chat I am reading: short sound and a small buzz.
-export function playMessageSound() {
+// A new message arrived in the chat I am reading: phone's native notification sound, obeying silent / vibrate mode.
+export async function playMessageSound() {
   try {
+    if (CgramNative?.playNotification?.()) return; // native notification sound + native ringer mode
+  } catch {}
+
+  // Fallback (Expo Go): obey phone's silent/vibrate mode so vibrate mode only vibrates.
+  try {
+    await setAudioModeAsync({
+      playsInSilentMode: false,
+      interruptionMode: "mixWithOthers",
+      shouldRouteThroughEarpiece: false,
+      allowsRecording: false,
+    });
     Vibration.vibrate(120);
     const player = createAudioPlayer(FILES.message);
     player.volume = 1;

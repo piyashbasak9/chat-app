@@ -1,7 +1,7 @@
 // Who is logged in. Screens use: const { user, signIn, signOut, refreshUser } = useAuth();
 import { createContext, useContext, useEffect, useState } from "react";
 import { api, loadToken, saveToken, setLoggedOutHandler } from "./api";
-import { registerForPush } from "./notifications";
+import { registerForPush, resetPushState } from "./notifications";
 
 const AuthContext = createContext(null);
 
@@ -21,6 +21,7 @@ export function AuthProvider({ children }) {
     try {
       await api("/auth/logout/", { method: "POST" });
     } catch {}
+    resetPushState();
     await saveToken(null);
     setUser(null);
   };
