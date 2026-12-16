@@ -3,9 +3,13 @@ import { Ionicons } from "@expo/vector-icons";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { DefaultTheme, DarkTheme, NavigationContainer, createNavigationContainerRef } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef, useState } from "react";
-import { ActivityIndicator, AppState, View } from "react-native";
+import { ActivityIndicator, AppState, Image, View } from "react-native";
+
+SplashScreen.preventAutoHideAsync().catch(() => {});
+SplashScreen.setOptions({ duration: 220, fade: true });
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { api } from "./src/api";
 import { AuthProvider, useAuth } from "./src/auth";
@@ -138,7 +142,24 @@ function Root() {
     []
   );
 
-  if (loading) return <View style={{ flex: 1, backgroundColor: c.bg, justifyContent: "center" }}><ActivityIndicator color={c.primary} /></View>;
+  // Keep native Cgram splash screen up until auth state is hydrated (no blank spinner flash).
+  useEffect(() => {
+    if (!loading) {
+      SplashScreen.hideAsync().catch(() => {});
+      return;
+    }
+    const fallback = setTimeout(() => SplashScreen.hideAsync().catch(() => {}), 3000);
+    return () => clearTimeout(fallback);
+  }, [loading]);
+
+  if (loading) {
+    return (
+      <View style={{ flex: 1, backgroundColor: c.bg, alignItems: "center", justifyContent: "center" }}>
+        <Image source={require("./assets/logo-mark.png")} style={{ width: 96, height: 96, marginBottom: 16 }} resizeMode="contain" />
+        <ActivityIndicator color={c.primary} />
+      </View>
+    );
+  }
 
   const header = { headerStyle: { backgroundColor: c.card }, headerTitleStyle: { color: c.text }, headerTintColor: c.primary };
 

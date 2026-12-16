@@ -30,6 +30,19 @@
       ]
     },
     "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/adaptive-icon.png",
+          "imageWidth": 200,
+          "resizeMode": "contain",
+          "backgroundColor": "#F3F4F6",
+          "dark": {
+            "image": "./assets/adaptive-icon.png",
+            "backgroundColor": "#101318"
+          }
+        }
+      ],
       "expo-secure-store",
       "expo-notifications",
       [

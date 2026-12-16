@@ -4,7 +4,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { AndroidAudioTypePresets, AudioSession, VideoView, registerGlobals, setupIOSAudioManagement } from "@livekit/react-native";
 import { Room, RoomEvent, Track } from "livekit-client";
 import { useEffect, useRef, useState } from "react";
-import { Platform, Pressable, Text, View } from "react-native";
+import { PermissionsAndroid, Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import CgramNative from "../../modules/cgram-native";
 import { prepareCallAudio, resetCallAudio, startRingback, stopRinging } from "../sounds";
@@ -33,6 +33,21 @@ function RoundButton({ icon, label, onPress, active, color }) {
       <Text style={{ color: "#ddd", fontSize: 12, marginTop: 6 }}>{label}</Text>
     </View>
   );
+}
+
+async function requestCallPermissions(needCamera) {
+  if (Platform.OS !== "android") return { audio: true, camera: true };
+  try {
+    const perms = [PermissionsAndroid.PERMISSIONS.RECORD_AUDIO];
+    if (needCamera) perms.push(PermissionsAndroid.PERMISSIONS.CAMERA);
+    const res = await PermissionsAndroid.requestMultiple(perms);
+    return {
+      audio: res[PermissionsAndroid.PERMISSIONS.RECORD_AUDIO] === PermissionsAndroid.RESULTS.GRANTED,
+      camera: !needCamera || res[PermissionsAndroid.PERMISSIONS.CAMERA] === PermissionsAndroid.RESULTS.GRANTED,
+    };
+  } catch {
+    return { audio: true, camera: true };
+  }
 }
 
 async function applySpeaker(on) {
@@ -86,6 +101,9 @@ export default function CallRoom({ url, token, video, other, calling, onEnd }) {
 
     (async () => {
       try {
+        const perms = await requestCallPermissions(video);
+        if (cancelled) return;
+
         await prepareCallAudio(video);
         if (Platform.OS === "ios") setupIOSAudioManagement(video);
         await AudioSession.configureAudio({
@@ -110,8 +128,22 @@ export default function CallRoom({ url, token, video, other, calling, onEnd }) {
           AudioSession.stopAudioSession();
           return;
         }
-        await room.localParticipant.setMicrophoneEnabled(true);
-        if (video) await room.localParticipant.setCameraEnabled(true);
+        if (perms.audio) {
+          await room.localParticipant.setMicrophoneEnabled(true).catch(() => {});
+        } else {
+          setMuted(true);
+        }
+        if (video) {
+          if (perms.camera) {
+            try {
+              await room.localParticipant.setCameraEnabled(true);
+            } catch {
+              setCameraOn(false);
+            }
+          } else {
+            setCameraOn(false);
+          }
+        }
         if (cancelled) {
           room.disconnect();
           AudioSession.stopAudioSession();
@@ -183,8 +215,16 @@ export default function CallRoom({ url, token, video, other, calling, onEnd }) {
     setMuted(!muted);
   };
   const toggleCamera = async () => {
-    await room.localParticipant.setCameraEnabled(!cameraOn);
-    setCameraOn(!cameraOn);
+    const next = !cameraOn;
+    if (next) {
+      const perms = await requestCallPermissions(true);
+      if (!perms.camera) return;
+    }
+    try {
+      await room.localParticipant.setCameraEnabled(next);
+      setCameraOn(next);
+      setLocalVideo(room.localParticipant.getTrackPublication(Track.Source.Camera)?.videoTrack || null);
+    } catch {}
   };
 
   const statusText = failed
@@ -197,7 +237,7 @@ export default function CallRoom({ url, token, video, other, calling, onEnd }) {
   return (
     <View style={{ flex: 1, backgroundColor: "#111" }}>
       {remoteVideo ? (
-        <VideoView videoTrack={remoteVideo} objectFit="cover" style={{ flex: 1 }} />
+        <VideoView videoTrack={remoteVideo} objectFit="cover" zOrder={0} style={{ flex: 1 }} />
       ) : (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
           <Avatar uri={other.avatar} name={other.name} size={130} />
@@ -207,20 +247,39 @@ export default function CallRoom({ url, token, video, other, calling, onEnd }) {
       )}
 
       {remoteVideo && (
-        <Text style={{ position: "absolute", top: insets.top + 12, alignSelf: "center", color: "#fff", fontSize: 16, fontWeight: "600" }}>
+        <Text style={{ position: "absolute", top: insets.top + 12, alignSelf: "center", color: "#fff", fontSize: 16, fontWeight: "600", zIndex: 20 }}>
           {other.name} · {statusText}
         </Text>
       )}
       {localVideo && cameraOn && (
-        <VideoView
-          videoTrack={localVideo}
-          mirror
-          objectFit="cover"
-          style={{ position: "absolute", top: insets.top + 40, right: 14, width: 100, height: 140, borderRadius: 12, overflow: "hidden" }}
-        />
+        <View
+          style={{
+            position: "absolute",
+            top: insets.top + 44,
+            right: 14,
+            width: 104,
+            height: 144,
+            borderRadius: 12,
+            overflow: "hidden",
+            backgroundColor: "#000",
+            borderWidth: 1.5,
+            borderColor: "rgba(255,255,255,0.35)",
+            zIndex: 10,
+            elevation: 10,
+          }}
+        >
+          <VideoView
+            key={`${localVideo.sid || "local"}-${remoteVideo ? 1 : 0}`}
+            videoTrack={localVideo}
+            mirror
+            objectFit="cover"
+            zOrder={1}
+            style={{ flex: 1 }}
+          />
+        </View>
       )}
 
-      <View style={{ position: "absolute", bottom: insets.bottom + 26, left: 0, right: 0, flexDirection: "row", justifyContent: "center" }}>
+      <View style={{ position: "absolute", bottom: insets.bottom + 26, left: 0, right: 0, flexDirection: "row", justifyContent: "center", zIndex: 20 }}>
         <RoundButton icon={speaker ? "volume-high" : "volume-medium"} label="Speaker" active={speaker} onPress={toggleSpeaker} />
         <RoundButton icon={muted ? "mic-off" : "mic"} label="Mute" active={muted} onPress={toggleMute} />
         {video && <RoundButton icon={cameraOn ? "videocam" : "videocam-off"} label="Camera" active={!cameraOn} onPress={toggleCamera} />}
