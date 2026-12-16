@@ -62,5 +62,12 @@ public class CgramNativeModule: Module {
     Function("openBatterySettings") { () -> Bool in
       return false
     }
+
+    Function("setProximitySensorEnabled") { (enabled: Bool) -> Bool in
+      DispatchQueue.main.async {
+        UIDevice.current.isProximityMonitoringEnabled = enabled
+      }
+      return true
+    }
   }
 }

@@ -6,6 +6,7 @@ import { Room, RoomEvent, Track } from "livekit-client";
 import { useEffect, useRef, useState } from "react";
 import { Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import CgramNative from "../../modules/cgram-native";
 import { prepareCallAudio, resetCallAudio, startRingback, stopRinging } from "../sounds";
 import { Avatar } from "./ui";
 
@@ -150,6 +151,18 @@ export default function CallRoom({ url, token, video, other, calling, onEnd }) {
     startRingback();
     return stopRinging;
   }, [audioReady, calling, joined, failed]);
+
+  // Turn the screen off automatically when held to the ear (only in earpiece mode; disabled when speaker is on).
+  useEffect(() => {
+    try {
+      CgramNative?.setProximitySensorEnabled?.(!speaker);
+    } catch {}
+    return () => {
+      try {
+        CgramNative?.setProximitySensorEnabled?.(false);
+      } catch {}
+    };
+  }, [speaker]);
 
   // Count the call time once the other person has joined.
   useEffect(() => {

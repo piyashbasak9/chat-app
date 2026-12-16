@@ -25,6 +25,7 @@ class CgramNativeModule : Module() {
   private val mainHandler = Handler(Looper.getMainLooper())
   private var activeRingtone: Ringtone? = null
   private var ringRunnable: Runnable? = null
+  private var proximityLock: PowerManager.WakeLock? = null
 
   private val ctx: Context?
     get() = appContext.reactContext
@@ -70,6 +71,36 @@ class CgramNativeModule : Module() {
         v.vibrate(durationMs)
       }
     } catch (_: Exception) {}
+  }
+
+  private fun setProximityEnabledInternal(enabled: Boolean): Boolean {
+    mainHandler.post {
+      try {
+        if (enabled) {
+          val c = ctx ?: return@post
+          val pm = c.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return@post
+          if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP &&
+            !pm.isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)
+          ) {
+            return@post
+          }
+          if (proximityLock == null) {
+            proximityLock = pm.newWakeLock(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK, "cgram:call_proximity").apply {
+              setReferenceCounted(false)
+            }
+          }
+          if (proximityLock?.isHeld == false) {
+            proximityLock?.acquire(4L * 60L * 60L * 1000L) // 4h safety cap
+          }
+        } else {
+          proximityLock?.let { lock ->
+            if (lock.isHeld) lock.release()
+          }
+          proximityLock = null
+        }
+      } catch (_: Exception) {}
+    }
+    return true
   }
 
   private fun stopRingtoneInternal() {
@@ -289,8 +320,13 @@ class CgramNativeModule : Module() {
       }
     }
 
+    Function("setProximitySensorEnabled") { enabled: Boolean ->
+      setProximityEnabledInternal(enabled)
+    }
+
     OnDestroy {
       stopRingtoneInternal()
+      setProximityEnabledInternal(false)
     }
   }
 }

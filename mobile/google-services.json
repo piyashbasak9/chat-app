@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1053606714087",
+    "project_id": "cgram-4fb31",
+    "storage_bucket": "cgram-4fb31.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1053606714087:android:f22783872a0e780f426042",
+        "android_client_info": {
+          "package_name": "com.cgram.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC1hAyatm2OfJ4Cv9Wrku0KeNdBtg_Rz1w"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
