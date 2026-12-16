@@ -36,30 +36,41 @@ async function sendItem(item) {
   const form = new FormData();
   form.append("client_id", item.client_id);
   if (item.text) form.append("text", item.text);
-  if (item.localImageUri) form.append("image", fileFromUri(item.localImageUri, "photo.jpg", "image/jpeg"));
+  if (item.localImageUri) {
+    form.append("image", fileFromUri(item.localImageUri, item.localImageName || "photo.jpg", item.localImageMime || "image/jpeg"));
+  }
   if (item.localAudioUri) form.append("audio", fileFromUri(item.localAudioUri, "voice.m4a", "audio/mp4"));
   if (item.replyToId) form.append("reply_to", String(item.replyToId));
   return api(`/conversations/${item.conversationId}/messages/`, { method: "POST", form });
 }
 
-export async function enqueueMessage({ conversationId, sender, text = "", localImageUri = null, localAudioUri = null, replyToId = null }) {
-  const item = {
+export async function enqueueMessages(entries) {
+  if (!entries?.length) return [];
+  const baseTime = Date.now();
+  const items = entries.map((entry, idx) => ({
     client_id: makeClientId(),
-    conversationId,
-    sender,
-    text,
-    image: localImageUri,
-    audio: localAudioUri,
-    localImageUri,
-    localAudioUri,
-    replyToId,
-    created_at: new Date().toISOString(),
+    conversationId: entry.conversationId,
+    sender: entry.sender,
+    text: entry.text || "",
+    image: entry.localImageUri || null,
+    audio: entry.localAudioUri || null,
+    localImageUri: entry.localImageUri || null,
+    localImageMime: entry.localImageMime || null,
+    localImageName: entry.localImageName || null,
+    localAudioUri: entry.localAudioUri || null,
+    replyToId: entry.replyToId || null,
+    created_at: new Date(baseTime + idx).toISOString(),
     localStatus: "sending", // "sending" | "failed"
     error: null,
-  };
-  await saveOutbox([...getOutboxSync(), item]);
+  }));
+  await saveOutbox([...getOutboxSync(), ...items]);
   emit();
   flushOutbox();
+  return items;
+}
+
+export async function enqueueMessage(entry) {
+  const [item] = await enqueueMessages([entry]);
   return item;
 }
 

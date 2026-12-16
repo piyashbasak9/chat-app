@@ -4,7 +4,7 @@ import { useHeaderHeight } from "@react-navigation/elements";
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from "expo-audio";
 import * as ImagePicker from "expo-image-picker";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, Keyboard, KeyboardAvoidingView, Pressable, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, FlatList, Image, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../api";
 import { useAuth } from "../auth";
@@ -21,7 +21,7 @@ import { Avatar } from "../components/ui";
 import { callsSupported } from "../config";
 import { ConnectionBanner } from "../network";
 import { setOpenConversation } from "../notifications";
-import { enqueueMessage, removeOutboxMessage, retryOutboxMessage, subscribeOutbox } from "../outbox";
+import { enqueueMessage, enqueueMessages, removeOutboxMessage, retryOutboxMessage, subscribeOutbox } from "../outbox";
 import { copyText, haptic, playMessageSound } from "../sounds";
 import {
   dedupeAndSortMessages,
@@ -67,6 +67,7 @@ export default function ChatScreen({ route, navigation }) {
   const [initialUnread, setInitialUnread] = useState(0);
 
   const [text, setText] = useState(() => getDraftSync(conversationId));
+  const [pendingPhotos, setPendingPhotos] = useState([]);
   const [showEmoji, setShowEmoji] = useState(false);
   const [bigImage, setBigImage] = useState(null);
 
@@ -500,10 +501,12 @@ export default function ChatScreen({ route, navigation }) {
   // ---- sending / editing ----
   const sendText = async () => {
     const body = text.trim();
-    if (!body) return;
+    const photos = pendingPhotos;
+    if (!body && !photos.length) return;
     haptic("light");
 
     if (editing) {
+      if (!body) return;
       const target = editing;
       setEditing(null);
       setText("");
@@ -518,39 +521,67 @@ export default function ChatScreen({ route, navigation }) {
 
     const replyId = replyTo?.id || null;
     setReplyTo(null);
-    onChangeText("");
+    if (body) onChangeText("");
+    if (photos.length) setPendingPhotos([]);
     setInitialUnread(0);
     nearBottom.current = true;
     justSent.current = true;
     setShowScrollBtn(false);
     setNewBelowCount(0);
-    await enqueueMessage({ conversationId, sender: user.id, text: body, replyToId: replyId });
+
+    if (photos.length) {
+      // Attach caption and reply reference to the first photo, then queue the rest in exact selection order.
+      await enqueueMessages(
+        photos.map((photo, idx) => ({
+          conversationId,
+          sender: user.id,
+          text: idx === 0 ? body : "",
+          localImageUri: photo.uri,
+          localImageMime: photo.mimeType || "image/jpeg",
+          localImageName: photo.fileName || `photo_${idx + 1}.jpg`,
+          replyToId: idx === 0 ? replyId : null,
+        }))
+      );
+    } else {
+      await enqueueMessage({ conversationId, sender: user.id, text: body, replyToId: replyId });
+    }
     requestAnimationFrame(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
   };
 
-  const attachPhoto = () =>
-    Alert.alert("Send a photo", "", [
+  const attachPhoto = () => {
+    if (pendingPhotos.length >= 10) return Alert.alert("Photo limit", "You can send up to 10 photos at once.");
+    Alert.alert("Send photos", "", [
       { text: "Take photo", onPress: () => pickImage(true) },
       { text: "Choose from gallery", onPress: () => pickImage(false) },
       { text: "Cancel", style: "cancel" },
     ]);
+  };
 
   const pickImage = async (useCamera) => {
-    const options = { mediaTypes: ["images"], quality: 0.7 };
+    const remaining = Math.max(1, 10 - pendingPhotos.length);
+    const options = useCamera
+      ? { mediaTypes: ["images"], quality: 0.7 }
+      : {
+          mediaTypes: ["images"],
+          quality: 0.7,
+          allowsMultipleSelection: true,
+          orderedSelection: true,
+          selectionLimit: remaining,
+        };
     if (useCamera) {
       const { granted } = await ImagePicker.requestCameraPermissionsAsync();
       if (!granted) return Alert.alert("Camera is off", "Allow camera access in your phone settings.");
     }
     const result = useCamera ? await ImagePicker.launchCameraAsync(options) : await ImagePicker.launchImageLibraryAsync(options);
-    if (!result.canceled) {
+    if (!result.canceled && result.assets?.length) {
       haptic("light");
-      const replyId = replyTo?.id || null;
-      setReplyTo(null);
-      nearBottom.current = true;
-      justSent.current = true;
-      setShowScrollBtn(false);
-      await enqueueMessage({ conversationId, sender: user.id, localImageUri: result.assets[0].uri, replyToId: replyId });
-      requestAnimationFrame(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
+      setPendingPhotos((old) => {
+        const seen = new Set(old.map((p) => p.uri));
+        const added = result.assets
+          .filter((a) => a?.uri && !seen.has(a.uri))
+          .map((a) => ({ uri: a.uri, mimeType: a.mimeType || "image/jpeg", fileName: a.fileName || null }));
+        return [...old, ...added].slice(0, 10);
+      });
     }
   };
 
@@ -596,7 +627,7 @@ export default function ChatScreen({ route, navigation }) {
   };
 
   const mmss = (ms) => `${Math.floor(ms / 60000)}:${String(Math.floor(ms / 1000) % 60).padStart(2, "0")}`;
-  const hasText = text.trim().length > 0;
+  const canSend = editing ? text.trim().length > 0 : text.trim().length > 0 || pendingPhotos.length > 0;
   const currentPin = pinned.length ? pinned[pinnedIdx % pinned.length] : null;
 
   const insets = useSafeAreaInsets();
@@ -806,6 +837,55 @@ export default function ChatScreen({ route, navigation }) {
           </View>
         )}
 
+        {pendingPhotos.length > 0 && !editing && (
+          <View style={{ borderTopWidth: 1, borderTopColor: c.border, backgroundColor: c.card, paddingVertical: 8 }}>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ paddingHorizontal: 10, gap: 8, alignItems: "center" }}>
+              {pendingPhotos.map((photo, idx) => (
+                <View key={photo.uri} style={{ width: 68, height: 68, borderRadius: 10, overflow: "hidden", position: "relative", backgroundColor: c.input }}>
+                  <Pressable onPress={() => setBigImage(photo.uri)} style={{ flex: 1 }}>
+                    <Image source={{ uri: photo.uri }} style={{ width: 68, height: 68 }} />
+                  </Pressable>
+                  <Pressable
+                    onPress={() => setPendingPhotos((old) => old.filter((_, i) => i !== idx))}
+                    hitSlop={6}
+                    style={{
+                      position: "absolute",
+                      top: 3,
+                      right: 3,
+                      width: 20,
+                      height: 20,
+                      borderRadius: 10,
+                      backgroundColor: "rgba(0,0,0,0.68)",
+                      alignItems: "center",
+                      justifyContent: "center",
+                    }}
+                  >
+                    <Ionicons name="close" size={13} color="#fff" />
+                  </Pressable>
+                </View>
+              ))}
+              {pendingPhotos.length < 10 && (
+                <Pressable
+                  onPress={attachPhoto}
+                  style={{
+                    width: 68,
+                    height: 68,
+                    borderRadius: 10,
+                    borderWidth: 1.5,
+                    borderStyle: "dashed",
+                    borderColor: c.border,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Ionicons name="add" size={26} color={c.subtext} />
+                  <Text style={{ color: c.subtext, fontSize: 10 }}>{pendingPhotos.length}/10</Text>
+                </Pressable>
+              )}
+            </ScrollView>
+          </View>
+        )}
+
         {recording.isRecording ? (
           <View style={{ flexDirection: "row", alignItems: "center", padding: 10, backgroundColor: c.card }}>
             <Pressable onPress={() => stopRecording(false)} hitSlop={10}>
@@ -829,21 +909,39 @@ export default function ChatScreen({ route, navigation }) {
               value={text}
               onChangeText={onChangeText}
               onFocus={() => setShowEmoji(false)}
-              placeholder={editing ? "Edit message" : "Message"}
+              placeholder={editing ? "Edit message" : pendingPhotos.length ? "Add a caption…" : "Message"}
               placeholderTextColor={c.subtext}
               multiline
               style={{ flex: 1, maxHeight: 120, backgroundColor: c.input, color: c.text, borderRadius: 20, paddingHorizontal: 14, paddingTop: 9, paddingBottom: 9, fontSize: 16 }}
             />
             {!editing && (
               <Pressable onPress={attachPhoto} hitSlop={6} style={{ padding: 8 }}>
-                <Ionicons name="image-outline" size={26} color={c.subtext} />
+                <Ionicons name="image-outline" size={26} color={pendingPhotos.length ? c.primary : c.subtext} />
               </Pressable>
             )}
             <Pressable
-              onPress={hasText ? sendText : startRecording}
+              onPress={canSend ? sendText : startRecording}
               style={{ backgroundColor: c.primary, width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center" }}
             >
-              <Ionicons name={editing ? "checkmark" : hasText ? "send" : "mic"} size={20} color={c.onPrimary} />
+              <Ionicons name={editing ? "checkmark" : canSend ? "send" : "mic"} size={20} color={c.onPrimary} />
+              {pendingPhotos.length > 1 && !editing && (
+                <View
+                  style={{
+                    position: "absolute",
+                    top: -4,
+                    right: -4,
+                    backgroundColor: c.online,
+                    borderRadius: 10,
+                    minWidth: 19,
+                    height: 19,
+                    paddingHorizontal: 4,
+                    alignItems: "center",
+                    justifyContent: "center",
+                  }}
+                >
+                  <Text style={{ color: "#fff", fontSize: 11, fontWeight: "700" }}>{pendingPhotos.length}</Text>
+                </View>
+              )}
             </Pressable>
           </View>
         )}

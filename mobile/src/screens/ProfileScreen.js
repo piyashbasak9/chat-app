@@ -82,10 +82,10 @@ export default function ProfileScreen({ setup, navigation }) {
 
   const uploadPhotos = (isPublic) =>
     attempt(async () => {
-      const assets = await pick({ ...PICKER, allowsMultipleSelection: true, selectionLimit: 6 });
+      const assets = await pick({ ...PICKER, allowsMultipleSelection: true, orderedSelection: true, selectionLimit: 6 });
       for (const asset of assets) {
         const form = new FormData();
-        form.append("image", fileFromUri(asset.uri, "photo.jpg", "image/jpeg"));
+        form.append("image", fileFromUri(asset.uri, asset.fileName || "photo.jpg", asset.mimeType || "image/jpeg"));
         form.append("is_public", isPublic ? "true" : "false");
         await api("/me/photos/", { method: "POST", form });
       }
