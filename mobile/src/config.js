@@ -14,10 +14,9 @@ export const API_URL = USE_LOCAL_SERVER ? localUrl : LIVE_URL;
 // Calls (LiveKit) need native code that Expo Go does not have, so they work only in the installed app / a development build.
 export const callsSupported = !!NativeModules.LKRNWebRTCModule; // the same check LiveKit makes: false in Expo Go
 
-// Sign in with Google. Create OAuth client ids in Google Cloud Console (see README, "Sign in with Google")
-// and paste them here. The "Continue with Google" button only shows when the id for your phone type is set.
+// Sign in with Google (Firebase project cgram-4fb31). Android uses the native account picker with the Web client id;
+// the server checks the id_token was made for this same id (GOOGLE_CLIENT_IDS in backend/.env).
 export const GOOGLE = {
-  webClientId: "",
-  androidClientId: "",
+  webClientId: "1053606714087-mk6uapebo2fkdck50enngaf9egng59j6.apps.googleusercontent.com",
   iosClientId: "",
 };

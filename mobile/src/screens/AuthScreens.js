@@ -93,6 +93,7 @@ export function LoginScreen({ navigation }) {
 }
 
 export function RegisterScreen({ navigation }) {
+  const { signIn } = useAuth();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, run] = useAction();
@@ -103,6 +104,12 @@ export function RegisterScreen({ navigation }) {
       navigation.navigate("Verify", { email });
     });
 
+  const loginWithGoogle = (idToken) =>
+    run(async () => {
+      const { token } = await api("/auth/google/", { method: "POST", body: { id_token: idToken } });
+      await signIn(token);
+    });
+
   return (
     <AuthLayout title="Create your account" subtitle="We'll email you a code to confirm it's you">
       <Label>Email</Label>
@@ -110,6 +117,11 @@ export function RegisterScreen({ navigation }) {
       <Label>Password (at least 8 characters)</Label>
       <PasswordInput value={password} onChangeText={setPassword} placeholder="Choose a password" />
       <Button title="Send verification code" onPress={register} loading={loading} style={{ marginTop: 24 }} />
+      {googleIsSetUp && (
+        <View style={{ marginTop: 14 }}>
+          <GoogleButton onIdToken={loginWithGoogle} loading={loading} />
+        </View>
+      )}
       <Link text="I already have an account" onPress={() => navigation.navigate("Login")} />
     </AuthLayout>
   );
