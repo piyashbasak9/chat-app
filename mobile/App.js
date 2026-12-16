@@ -124,13 +124,21 @@ function MainTabs() {
 function Root() {
   const { c } = useTheme();
   const { user, loading } = useAuth();
+  const pendingChatRef = useRef(null);
+  const authReadyRef = useRef(false);
+  authReadyRef.current = Boolean(user && !loading);
 
   // Tapping a notification opens that exact chat (and scrolls to the new message); Call back starts a call.
   useEffect(
     () =>
       listenForNotificationTaps({
-        openChat: (conversationId, other, jumpToMessageId) =>
-          navigationRef.isReady() && navigationRef.navigate("Chat", { conversationId, other, jumpToMessageId }),
+        openChat: (conversationId, other, jumpToMessageId) => {
+          if (navigationRef.isReady() && authReadyRef.current) {
+            navigationRef.navigate("Chat", { conversationId, other, jumpToMessageId });
+          } else {
+            pendingChatRef.current = { conversationId, other, jumpToMessageId };
+          }
+        },
         callBack: async (callerId, video) => {
           if (!navigationRef.isReady()) return;
           try {
@@ -141,6 +149,14 @@ function Root() {
       }),
     []
   );
+
+  useEffect(() => {
+    if (!loading && user && pendingChatRef.current && navigationRef.isReady()) {
+      const target = pendingChatRef.current;
+      pendingChatRef.current = null;
+      navigationRef.navigate("Chat", target);
+    }
+  }, [user, loading]);
 
   // Keep native Cgram splash screen up until auth state is hydrated (no blank spinner flash).
   useEffect(() => {

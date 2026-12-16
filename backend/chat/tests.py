@@ -474,3 +474,14 @@ class AppFlowTests(APITestCase):
         with patch("chat.views.notify") as mock_notify:
             self.client.post(f"/api/conversations/{chat['id']}/messages/", {"text": "loud"})
             mock_notify.assert_called_once()
+            pushed_data = mock_notify.call_args.kwargs["data"]
+            self.assertEqual([m["text"] for m in pushed_data["messages"]], ["hi", "quiet", "loud"])
+            self.assertEqual(pushed_data["unread_count"], 3)
+
+        # Inline reply from Neo marks Nia's incoming messages as read, and POST mute works too.
+        self.login_as(t2)
+        self.client.post(f"/api/conversations/{chat['id']}/messages/", {"text": "got it!"}, format="json")
+        self.assertEqual(Message.objects.filter(conversation_id=chat["id"], sender__email="n1@x.com", read_at__isnull=True).count(), 0)
+        muted_post = self.client.post(f"/api/conversations/{chat['id']}/preferences/", {"mute": "8h"}, format="json")
+        self.assertEqual(muted_post.status_code, 200)
+        self.assertTrue(muted_post.data["is_muted"])

@@ -263,30 +263,51 @@ class MessageListView(APIView):
             reply_to=reply_to,
             forwarded=str(request.data.get("forwarded", "")).lower() in ("1", "true"),
         )
-        # Clear sender's typing indicator once message is sent.
+        # Clear sender's typing indicator and mark incoming messages in this chat as seen (also covers inline notification replies).
+        now = timezone.now()
         ChatActivity.objects.filter(conversation=chat, user=request.user).update(action="")
+        other = chat.other(request.user)
+        chat.messages.filter(sender=other, delivered_at__isnull=True).update(delivered_at=now)
+        chat.messages.filter(sender=other, read_at__isnull=True).update(read_at=now)
+        ChatPreference.objects.filter(conversation=chat, user=request.user, marked_unread=True).update(marked_unread=False)
         chat.updated_at = message.created_at
         chat.save(update_fields=["updated_at"])
 
-        other = chat.other(request.user)
-        pref = ChatPreference.objects.filter(conversation=chat, user=other).first()
-        if not (pref and pref.is_muted):
-            notify(
-                other,
-                title=request.user.name or "New message",
-                body=message.preview(),
-                data={
-                    "type": "message",
-                    "conversation_id": chat.id,
-                    "message_id": message.id,
-                    "sender_id": request.user.id,
-                    "sender_name": request.user.name or "New user",
-                    "sender_avatar": request.build_absolute_uri(request.user.avatar.url) if request.user.avatar else None,
-                },
-                channel="messages",
-                category="message",
-            )
+        _notify_new_message(chat, message, request.user, other, request)
         return Response(MessageSerializer(message, context={"request": request}).data, status=status.HTTP_201_CREATED)
+
+
+def _notify_new_message(chat, message, sender, other, request):
+    """Send a grouped push payload containing recent unread messages for WhatsApp-style stacked notifications."""
+    pref = ChatPreference.objects.filter(conversation=chat, user=other).first()
+    if pref and pref.is_muted:
+        return
+    unread_qs = chat.messages.filter(sender=sender, read_at__isnull=True, deleted_for_everyone=False)
+    unread_count = unread_qs.count()
+    recent = list(unread_qs.order_by("-created_at")[:8])
+    recent.reverse()
+    if not recent:
+        recent = [message]
+    notify(
+        other,
+        title=sender.name or "New message",
+        body=message.preview(),
+        data={
+            "type": "message",
+            "conversation_id": chat.id,
+            "message_id": message.id,
+            "sender_id": sender.id,
+            "sender_name": sender.name or "New user",
+            "sender_avatar": request.build_absolute_uri(sender.avatar.url) if sender.avatar else None,
+            "unread_count": max(unread_count, len(recent)),
+            "messages": [
+                {"id": m.id, "text": m.preview(), "ts": int(m.created_at.timestamp() * 1000)}
+                for m in recent
+            ],
+        },
+        channel="messages",
+        category="message",
+    )
 
 
 class ChatPreferenceView(APIView):
@@ -325,6 +346,8 @@ class ChatPreferenceView(APIView):
             pref.custom_vibrate = bool(d["custom_vibrate"])
         pref.save()
         return Response(conversation_item(chat, request.user, request))
+
+    post = patch
 
 
 class TypingView(APIView):
@@ -449,6 +472,7 @@ class MessageForwardView(APIView):
             other = target.other(request.user)
             if other.pk in hidden:
                 continue
+            last_msg = None
             for src in sources:
                 msg = Message.objects.create(
                     conversation=target,
@@ -460,13 +484,10 @@ class MessageForwardView(APIView):
                 )
                 target.updated_at = msg.created_at
                 target.save(update_fields=["updated_at"])
-                notify(
-                    other,
-                    title=request.user.name or "New message",
-                    body=msg.preview(),
-                    data={"type": "message", "conversation_id": target.id, "sender_id": request.user.id, "sender_name": request.user.name},
-                )
+                last_msg = msg
                 created += 1
+            if last_msg:
+                _notify_new_message(target, last_msg, request.user, other, request)
         return Response({"forwarded": created}, status=status.HTTP_201_CREATED)
 
 

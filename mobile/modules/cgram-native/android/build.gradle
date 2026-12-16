@@ -13,3 +13,21 @@ android {
     versionName '1.0.0'
   }
 }
+
+repositories {
+  maven {
+    url "$rootDir/../node_modules/expo-notifications/local-maven-repo"
+  }
+}
+
+dependencies {
+  implementation 'androidx.core:core:1.17.0'
+  implementation 'com.google.firebase:firebase-messaging:25.0.1'
+  def notifProj = rootProject.findProject(':expo-notifications')
+  if (notifProj != null) {
+    implementation notifProj
+  } else {
+    def notifPkg = new groovy.json.JsonSlurper().parse(file("$rootDir/../node_modules/expo-notifications/package.json"))
+    implementation "host.exp.exponent:expo.modules.notifications:${notifPkg.version}"
+  }
+}

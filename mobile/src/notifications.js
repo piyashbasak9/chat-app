@@ -4,6 +4,7 @@ import Constants from "expo-constants";
 import * as Device from "expo-device";
 import * as Notifications from "expo-notifications";
 import { Platform } from "react-native";
+import CgramNative from "../modules/cgram-native";
 import { api } from "./api";
 
 const PREFS_KEY = "cgram:notif_prefs";
@@ -16,6 +17,9 @@ const bannerListeners = new Set();
 
 export const setOpenConversation = (id) => {
   openConversationId = id;
+  try {
+    CgramNative?.setOpenConversation?.(id ? Number(id) : 0);
+  } catch {}
   if (id) clearChatNotifications(id);
 };
 export const getOpenConversation = () => openConversationId;
@@ -27,6 +31,7 @@ export async function loadNotificationPrefs() {
   try {
     const raw = await AsyncStorage.getItem(PREFS_KEY);
     if (raw) prefs = { ...prefs, ...JSON.parse(raw) };
+    CgramNative?.setNotificationHidePreview?.(!!prefs.hidePreview);
   } catch {}
   return { ...prefs };
 }
@@ -35,6 +40,7 @@ export async function saveNotificationPrefs(patch) {
   prefs = { ...prefs, ...patch };
   try {
     await AsyncStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+    CgramNative?.setNotificationHidePreview?.(!!prefs.hidePreview);
   } catch {}
   return { ...prefs };
 }
@@ -66,8 +72,9 @@ Notifications.setNotificationHandler({
       });
     }
     return {
-      shouldShowBanner: !here && !ringingInApp,
-      shouldShowList: !here,
+      // Foreground messages already show the sleek InAppBanner, so skip redundant OS banner while keeping sound.
+      shouldShowBanner: !here && !ringingInApp && !data?.conversation_id,
+      shouldShowList: !here && !data?.conversation_id,
       shouldPlaySound: !here && !ringingInApp,
       shouldSetBadge: false,
     };
@@ -162,6 +169,9 @@ export async function showLocalNotification({ title, body, data = {}, channelId 
 
 export async function clearChatNotifications(conversationId) {
   try {
+    if (conversationId) CgramNative?.clearChatNotification?.(Number(conversationId));
+  } catch {}
+  try {
     const presented = await Notifications.getPresentedNotificationsAsync();
     for (const n of presented) {
       if (n.request?.content?.data?.conversation_id === conversationId) {
@@ -188,9 +198,7 @@ export function listenForNotificationTaps({ openChat, callBack }) {
     if (actionId === "reply" && d.conversation_id) {
       const replyText = (response.userText || "").trim();
       if (replyText) {
-        const form = new FormData();
-        form.append("text", replyText);
-        await api(`/conversations/${d.conversation_id}/messages/`, { method: "POST", form }).catch(() => {});
+        await api(`/conversations/${d.conversation_id}/messages/`, { method: "POST", body: { text: replyText } }).catch(() => {});
       }
       await clearChatNotifications(d.conversation_id);
       return;
@@ -222,7 +230,41 @@ export function listenForNotificationTaps({ openChat, callBack }) {
     }
   };
 
+  let lastTapKey = "";
+  let lastTapAt = 0;
+  const openFromNative = (d) => {
+    if (!d?.conversation_id) return;
+    const key = `${d.conversation_id}:${d.message_id || 0}`;
+    const now = Date.now();
+    if (key === lastTapKey && now - lastTapAt < 1500) return;
+    lastTapKey = key;
+    lastTapAt = now;
+    openChat(
+      Number(d.conversation_id),
+      { id: d.sender_id ? Number(d.sender_id) : undefined, name: d.sender_name || "Chat", avatar: d.sender_avatar || null },
+      d.message_id ? Number(d.message_id) : null
+    );
+  };
+
+  try {
+    const initialNative = CgramNative?.consumePendingNotificationTap?.();
+    if (initialNative) openFromNative(initialNative);
+  } catch {}
+
+  let nativeSub = null;
+  try {
+    nativeSub = CgramNative?.addListener?.("onNotificationTap", (d) => {
+      try {
+        CgramNative?.consumePendingNotificationTap?.();
+      } catch {}
+      openFromNative(d);
+    });
+  } catch {}
+
   Notifications.getLastNotificationResponseAsync().then(handle).catch(() => {});
   const sub = Notifications.addNotificationResponseReceivedListener(handle);
-  return () => sub.remove();
+  return () => {
+    sub.remove();
+    nativeSub?.remove?.();
+  };
 }

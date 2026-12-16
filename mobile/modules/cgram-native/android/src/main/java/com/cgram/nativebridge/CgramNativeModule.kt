@@ -26,6 +26,7 @@ class CgramNativeModule : Module() {
   private var activeRingtone: Ringtone? = null
   private var ringRunnable: Runnable? = null
   private var proximityLock: PowerManager.WakeLock? = null
+  private var pendingTap: Map<String, Any?>? = null
 
   private val ctx: Context?
     get() = appContext.reactContext
@@ -231,6 +232,7 @@ class CgramNativeModule : Module() {
 
   override fun definition() = ModuleDefinition {
     Name("CgramNative")
+    Events("onNotificationTap")
 
     Function("getRingerMode") {
       ringerMode()
@@ -324,7 +326,53 @@ class CgramNativeModule : Module() {
       setProximityEnabledInternal(enabled)
     }
 
+    Function("setNotificationAuth") { apiUrl: String, token: String, myName: String ->
+      ctx?.let { CgramNotificationHelper.saveAuth(it, apiUrl, token, myName) }
+      true
+    }
+
+    Function("setNotificationHidePreview") { hide: Boolean ->
+      ctx?.let { CgramNotificationHelper.setHidePreview(it, hide) }
+      true
+    }
+
+    Function("setOpenConversation") { convId: Int ->
+      CgramNotificationHelper.openConversationId = convId
+      true
+    }
+
+    Function("clearChatNotification") { convId: Int ->
+      ctx?.let { CgramNotificationHelper.clearConversation(it, convId) }
+      true
+    }
+
+    Function("consumePendingNotificationTap") {
+      val data = pendingTap ?: CgramNotificationHelper.extractTapData(appContext.currentActivity?.intent)
+      pendingTap = null
+      data
+    }
+
+    OnActivityEntersForeground {
+      CgramNotificationHelper.appInForeground = true
+      CgramNotificationHelper.extractTapData(appContext.currentActivity?.intent)?.let { data ->
+        pendingTap = data
+        sendEvent("onNotificationTap", data)
+      }
+    }
+
+    OnActivityEntersBackground {
+      CgramNotificationHelper.appInForeground = false
+    }
+
+    OnNewIntent { intent ->
+      CgramNotificationHelper.extractTapData(intent)?.let { data ->
+        pendingTap = data
+        sendEvent("onNotificationTap", data)
+      }
+    }
+
     OnDestroy {
+      CgramNotificationHelper.appInForeground = false
       stopRingtoneInternal()
       setProximityEnabledInternal(false)
     }

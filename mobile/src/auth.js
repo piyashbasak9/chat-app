@@ -1,7 +1,7 @@
 // Who is logged in. Screens use: const { user, signIn, signOut, refreshUser } = useAuth();
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useContext, useEffect, useState } from "react";
-import { api, loadToken, saveToken, setLoggedOutHandler } from "./api";
+import { api, loadToken, saveToken, setLoggedOutHandler, syncNativeNotificationAuth } from "./api";
 import { registerForPush, resetPushState } from "./notifications";
 import { flushOutbox } from "./outbox";
 import { clearUserCache, hydrateLocalStore } from "./storage";
@@ -16,6 +16,7 @@ export function AuthProvider({ children }) {
   const refreshUser = async () => {
     const me = await api("/me/");
     setUser(me);
+    syncNativeNotificationAuth(me?.name || "You");
     AsyncStorage.setItem(ME_KEY, JSON.stringify(me)).catch(() => {});
     return me;
   };
@@ -51,7 +52,9 @@ export function AuthProvider({ children }) {
         try {
           const cachedMe = await AsyncStorage.getItem(ME_KEY);
           if (cachedMe) {
-            setUser(JSON.parse(cachedMe));
+            const parsed = JSON.parse(cachedMe);
+            setUser(parsed);
+            syncNativeNotificationAuth(parsed?.name || "You");
             setLoading(false);
           }
         } catch {}

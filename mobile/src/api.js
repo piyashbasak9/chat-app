@@ -1,23 +1,37 @@
 // The only place that talks to the server. Every screen uses api(...).
 import { File } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
+import CgramNative from "../modules/cgram-native";
 import { API_URL } from "./config";
 import { reportOffline, reportOnline } from "./network";
 
 let token = null;
+let myDisplayName = "You";
 let onLoggedOut = () => {};
 
 export const setLoggedOutHandler = (fn) => (onLoggedOut = fn);
 
+export function syncNativeNotificationAuth(name) {
+  if (typeof name === "string" && name.trim()) myDisplayName = name.trim();
+  try {
+    CgramNative?.setNotificationAuth?.(API_URL, token || "", myDisplayName);
+  } catch {}
+}
+
 export async function loadToken() {
   token = await SecureStore.getItemAsync("token");
+  syncNativeNotificationAuth();
   return token;
 }
 
 export async function saveToken(newToken) {
   token = newToken;
   if (newToken) await SecureStore.setItemAsync("token", newToken);
-  else await SecureStore.deleteItemAsync("token");
+  else {
+    myDisplayName = "You";
+    await SecureStore.deleteItemAsync("token");
+  }
+  syncNativeNotificationAuth();
 }
 
 // Turns {"age": ["Too young"]} into "Too young".

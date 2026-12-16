@@ -69,5 +69,27 @@ public class CgramNativeModule: Module {
       }
       return true
     }
+
+    Events("onNotificationTap")
+
+    Function("setNotificationAuth") { (_: String, _: String, _: String) -> Bool in
+      return false
+    }
+
+    Function("setNotificationHidePreview") { (_: Bool) -> Bool in
+      return false
+    }
+
+    Function("setOpenConversation") { (_: Int) -> Bool in
+      return false
+    }
+
+    Function("clearChatNotification") { (_: Int) -> Bool in
+      return false
+    }
+
+    Function("consumePendingNotificationTap") { () -> [String: Any]? in
+      return nil
+    }
   }
 }
