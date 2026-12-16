@@ -485,3 +485,13 @@ class AppFlowTests(APITestCase):
         muted_post = self.client.post(f"/api/conversations/{chat['id']}/preferences/", {"mute": "8h"}, format="json")
         self.assertEqual(muted_post.status_code, 200)
         self.assertTrue(muted_post.data["is_muted"])
+
+        # Voice message stores audio_duration (seconds) and formats preview in m:ss.
+        audio_file = SimpleUploadedFile("voice.m4a", b"fake-audio-bytes", content_type="audio/mp4")
+        voice_res = self.client.post(
+            f"/api/conversations/{chat['id']}/messages/",
+            {"audio": audio_file, "audio_duration": "74"},
+        )
+        self.assertEqual(voice_res.status_code, 201)
+        self.assertEqual(voice_res.data["audio_duration"], 74)
+        self.assertEqual(Message.objects.get(pk=voice_res.data["id"]).preview(), "🎤 Voice message 1:14")

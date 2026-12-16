@@ -39,7 +39,10 @@ async function sendItem(item) {
   if (item.localImageUri) {
     form.append("image", fileFromUri(item.localImageUri, item.localImageName || "photo.jpg", item.localImageMime || "image/jpeg"));
   }
-  if (item.localAudioUri) form.append("audio", fileFromUri(item.localAudioUri, "voice.m4a", "audio/mp4"));
+  if (item.localAudioUri) {
+    form.append("audio", fileFromUri(item.localAudioUri, "voice.m4a", "audio/mp4"));
+    if (item.audio_duration) form.append("audio_duration", String(item.audio_duration));
+  }
   if (item.replyToId) form.append("reply_to", String(item.replyToId));
   return api(`/conversations/${item.conversationId}/messages/`, { method: "POST", form });
 }
@@ -54,6 +57,7 @@ export async function enqueueMessages(entries) {
     text: entry.text || "",
     image: entry.localImageUri || null,
     audio: entry.localAudioUri || null,
+    audio_duration: entry.audioDuration || 0,
     localImageUri: entry.localImageUri || null,
     localImageMime: entry.localImageMime || null,
     localImageName: entry.localImageName || null,

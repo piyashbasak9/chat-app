@@ -39,6 +39,7 @@ class Message(models.Model):
     text = models.TextField(blank=True)
     image = models.ImageField(upload_to=random_upload_path, null=True, blank=True)
     audio = models.FileField(upload_to=random_upload_path, null=True, blank=True)
+    audio_duration = models.PositiveIntegerField(default=0)  # voice message length in seconds
     reply_to = models.ForeignKey("self", null=True, blank=True, on_delete=models.SET_NULL, related_name="+")
     forwarded = models.BooleanField(default=False)
     edited_at = models.DateTimeField(null=True, blank=True)
@@ -67,7 +68,11 @@ class Message(models.Model):
             return "🚫 This message was deleted"
         if self.text:
             return self.text[:80]
-        return "📷 Photo" if self.image else "🎤 Voice message"
+        if self.image:
+            return "📷 Photo"
+        if self.audio_duration:
+            return f"🎤 Voice message {self.audio_duration // 60}:{self.audio_duration % 60:02d}"
+        return "🎤 Voice message"
 
 
 class MessageReaction(models.Model):

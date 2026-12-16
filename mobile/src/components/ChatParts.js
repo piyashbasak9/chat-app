@@ -48,7 +48,12 @@ async function resolveVoiceSource(uri, forceRedownload = false) {
   return { uri, headers: MEDIA_HEADERS };
 }
 
-function VoiceMessage({ uri, color }) {
+function formatMMSS(sec) {
+  const s = Math.max(0, Math.round(sec || 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
+function VoiceMessage({ uri, durationSec = 0, color }) {
   const playerRef = useRef(null);
   const subRef = useRef(null);
   const [loading, setLoading] = useState(false);
@@ -128,10 +133,17 @@ function VoiceMessage({ uri, color }) {
     }
   };
 
-  const progress = state.duration ? Math.min(1, state.currentTime / state.duration) : 0;
-  const seconds = Math.round(state.playing || state.currentTime ? state.currentTime : state.duration || 0);
+  const totalDuration = state.duration > 0 ? state.duration : durationSec || 0;
+  const activeTime = state.didJustFinish ? 0 : state.currentTime;
+  const progress = totalDuration ? Math.min(1, activeTime / totalDuration) : 0;
+  const isPlayingOrPausedMid = !state.didJustFinish && (state.playing || activeTime > 0.2);
+  const label = isPlayingOrPausedMid
+    ? totalDuration
+      ? `${formatMMSS(activeTime)} / ${formatMMSS(totalDuration)}`
+      : formatMMSS(activeTime)
+    : formatMMSS(totalDuration);
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", width: 200 }}>
+    <View style={{ flexDirection: "row", alignItems: "center", width: 220 }}>
       <Pressable onPress={toggle} hitSlop={8} style={{ width: 38, height: 38, alignItems: "center", justifyContent: "center" }}>
         {loading ? (
           <ActivityIndicator size="small" color={color} />
@@ -142,9 +154,7 @@ function VoiceMessage({ uri, color }) {
       <View style={{ flex: 1, height: 4, borderRadius: 2, backgroundColor: color + "44", marginHorizontal: 8 }}>
         <View style={{ width: `${progress * 100}%`, height: 4, borderRadius: 2, backgroundColor: color }} />
       </View>
-      <Text style={{ color, fontSize: 12 }}>
-        {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
-      </Text>
+      <Text style={{ color, fontSize: 12, fontVariant: ["tabular-nums"] }}>{label}</Text>
     </View>
   );
 }
@@ -300,7 +310,7 @@ export function MessageBubble({
                   <Image source={{ uri: message.image, headers: MEDIA_HEADERS }} style={{ width: 220, height: 220, borderRadius: 12, backgroundColor: c.input }} />
                 </Pressable>
               )}
-              {!!message.audio && <VoiceMessage uri={message.audio} color={textColor} />}
+              {!!message.audio && <VoiceMessage uri={message.audio} durationSec={message.audio_duration} color={textColor} />}
               {!!message.text && (
                 <View style={{ paddingHorizontal: message.image ? 5 : 0, paddingTop: message.image ? 5 : 0 }}>
                   <FormattedText text={message.text} color={textColor} linkColor={linkColor} searchQuery={searchQuery} />

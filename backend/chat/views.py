@@ -253,6 +253,13 @@ class MessageListView(APIView):
         if reply_to_id and str(reply_to_id).isdigit():
             reply_to = chat.messages.filter(pk=int(reply_to_id)).first()
 
+        audio_duration = 0
+        if audio:
+            try:
+                audio_duration = max(0, min(36000, int(float(request.data.get("audio_duration") or 0))))
+            except (TypeError, ValueError):
+                audio_duration = 0
+
         message = Message.objects.create(
             conversation=chat,
             sender=request.user,
@@ -260,6 +267,7 @@ class MessageListView(APIView):
             text=text,
             image=image,
             audio=audio,
+            audio_duration=audio_duration,
             reply_to=reply_to,
             forwarded=str(request.data.get("forwarded", "")).lower() in ("1", "true"),
         )
@@ -480,6 +488,7 @@ class MessageForwardView(APIView):
                     text=src.text,
                     image=src.image.name if src.image else None,
                     audio=src.audio.name if src.audio else None,
+                    audio_duration=src.audio_duration,
                     forwarded=True,
                 )
                 target.updated_at = msg.created_at

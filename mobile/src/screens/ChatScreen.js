@@ -588,6 +588,7 @@ export default function ChatScreen({ route, navigation }) {
   // ---- voice messages ----
   const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
   const recording = useAudioRecorderState(recorder);
+  const recordingStartRef = useRef(0);
 
   const startRecording = async () => {
     const { granted } = await AudioModule.requestRecordingPermissionsAsync();
@@ -596,11 +597,14 @@ export default function ChatScreen({ route, navigation }) {
     sendTyping("recording");
     await setAudioModeAsync({ allowsRecording: true, playsInSilentMode: true });
     await recorder.prepareToRecordAsync();
+    recordingStartRef.current = Date.now();
     recorder.record();
   };
 
   const stopRecording = async (shouldSend) => {
     sendTyping("");
+    const elapsedMs = recording.durationMillis || (recordingStartRef.current ? Date.now() - recordingStartRef.current : 0);
+    recordingStartRef.current = 0;
     await recorder.stop();
     const uri = recorder.uri;
     await setAudioModeAsync({
@@ -611,12 +615,13 @@ export default function ChatScreen({ route, navigation }) {
     });
     if (shouldSend && uri) {
       haptic("light");
+      const durationSec = Math.max(1, Math.round(elapsedMs / 1000));
       const replyId = replyTo?.id || null;
       setReplyTo(null);
       nearBottom.current = true;
       justSent.current = true;
       setShowScrollBtn(false);
-      await enqueueMessage({ conversationId, sender: user.id, localAudioUri: uri, replyToId: replyId });
+      await enqueueMessage({ conversationId, sender: user.id, localAudioUri: uri, audioDuration: durationSec, replyToId: replyId });
       requestAnimationFrame(() => listRef.current?.scrollToOffset({ offset: 0, animated: true }));
     }
   };

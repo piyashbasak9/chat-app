@@ -20,6 +20,7 @@ class MessageSerializer(serializers.ModelSerializer):
             "text",
             "image",
             "audio",
+            "audio_duration",
             "reply_to",
             "reply_preview",
             "forwarded",
