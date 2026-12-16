@@ -4,7 +4,7 @@ import { useHeaderHeight } from "@react-navigation/elements";
 import { AudioModule, RecordingPresets, setAudioModeAsync, useAudioRecorder, useAudioRecorderState } from "expo-audio";
 import * as ImagePicker from "expo-image-picker";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, Image, Keyboard, KeyboardAvoidingView, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, FlatList, Image, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { api } from "../api";
 import { useAuth } from "../auth";
@@ -36,6 +36,8 @@ import { useTheme } from "../theme";
 import { getErrorMessage, lastSeenText } from "../utils";
 import { ImageViewer } from "./UserDetailScreen";
 
+const PAGE_SIZE = 20;
+
 function dateLabel(iso) {
   const d = new Date(iso);
   const now = new Date();
@@ -51,7 +53,10 @@ export default function ChatScreen({ route, navigation }) {
   const { user } = useAuth();
   const headerHeight = useHeaderHeight();
 
-  const [messages, setMessages] = useState(() => getCachedMessagesSync(conversationId) || []);
+  const [messages, setMessages] = useState(() => {
+    const cached = getCachedMessagesSync(conversationId);
+    return cached?.length ? cached.slice(-PAGE_SIZE) : [];
+  });
   const [outbox, setOutbox] = useState([]);
   const [hasMore, setHasMore] = useState(true);
   const [loadingOlder, setLoadingOlder] = useState(false);
@@ -89,6 +94,12 @@ export default function ChatScreen({ route, navigation }) {
   const inputRef = useRef(null);
   const lastId = useRef(0);
   const lastServerTime = useRef("");
+  const messagesRef = useRef(messages);
+  messagesRef.current = messages;
+  const selectedIdsRef = useRef(selectedIds);
+  selectedIdsRef.current = selectedIds;
+  const loadingOlderRef = useRef(false);
+  const userScrolledRef = useRef(false);
   const initialized = useRef(false);
   const nearBottom = useRef(true);
   const justSent = useRef(false);
@@ -142,13 +153,14 @@ export default function ChatScreen({ route, navigation }) {
     };
   }, [sendTyping]);
 
-  // Load persisted messages from local DB immediately for instant offline render.
+  // Load only the latest 20 persisted messages immediately for instant startup (older cached items reveal on scroll-up).
   useEffect(() => {
     let active = true;
     loadCachedMessages(conversationId).then((cached) => {
       if (!active || !cached.length) return;
+      const recent = cached.slice(-PAGE_SIZE);
       lastId.current = Math.max(lastId.current, ...cached.map((m) => m.id || 0));
-      setMessages((old) => dedupeAndSortMessages(old, cached));
+      setMessages((old) => (old.length ? dedupeAndSortMessages(old, recent) : recent));
     });
     return () => {
       active = false;
@@ -160,15 +172,16 @@ export default function ChatScreen({ route, navigation }) {
       setOutbox(items.filter((i) => i.conversationId === conversationId));
       const cached = getCachedMessagesSync(conversationId);
       if (cached?.length) {
-        lastId.current = Math.max(lastId.current, ...cached.map((m) => m.id || 0));
-        setMessages((old) => dedupeAndSortMessages(old, cached));
+        const recent = cached.slice(-PAGE_SIZE);
+        lastId.current = Math.max(lastId.current, ...recent.map((m) => m.id || 0));
+        setMessages((old) => dedupeAndSortMessages(old, recent));
       }
     });
   }, [conversationId]);
 
   // ---- receiving & polling ----
   const applyIncoming = useCallback(
-    async (incoming, { playSound = false } = {}) => {
+    async (incoming, { playSound = false, persistCache = true } = {}) => {
       if (!incoming.length) return;
       const incomingOtherCount = incoming.filter((m) => m.sender !== user.id && m.id > lastId.current).length;
       if (playSound && initialized.current && incomingOtherCount > 0) {
@@ -176,8 +189,8 @@ export default function ChatScreen({ route, navigation }) {
         if (!nearBottom.current) setNewBelowCount((n) => n + incomingOtherCount);
       }
       lastId.current = Math.max(lastId.current, ...incoming.map((m) => m.id || 0));
-      const merged = await mergeCachedMessages(conversationId, incoming);
-      setMessages(merged);
+      setMessages((old) => dedupeAndSortMessages(old, incoming));
+      if (persistCache) await mergeCachedMessages(conversationId, incoming);
     },
     [conversationId, user.id]
   );
@@ -189,20 +202,33 @@ export default function ChatScreen({ route, navigation }) {
         qs.set("after", String(lastId.current));
         if (lastServerTime.current) qs.set("since", lastServerTime.current);
       } else {
-        qs.set("limit", "40");
+        qs.set("limit", String(PAGE_SIZE));
       }
       const data = await api(`/conversations/${conversationId}/messages/?${qs}`);
-      setStatus({
-        online: data.other_is_online,
-        lastSeen: data.other_last_seen,
+      const nextStatus = {
+        online: !!data.other_is_online,
+        lastSeen: data.other_last_seen || null,
         typingText: data.typing_text || "",
         deliveredUpTo: data.delivered_up_to || 0,
         readUpTo: data.read_up_to || 0,
-      });
-      if (data.pinned_messages) setPinned(data.pinned_messages);
+      };
+      setStatus((prev) =>
+        prev.online === nextStatus.online &&
+        prev.lastSeen === nextStatus.lastSeen &&
+        prev.typingText === nextStatus.typingText &&
+        prev.deliveredUpTo === nextStatus.deliveredUpTo &&
+        prev.readUpTo === nextStatus.readUpTo
+          ? prev
+          : nextStatus
+      );
+      if (data.pinned_messages) {
+        const sig = data.pinned_messages.map((m) => `${m.id}:${m.text || ""}`).join("|");
+        setPinned((prev) => (prev.map((m) => `${m.id}:${m.text || ""}`).join("|") === sig ? prev : data.pinned_messages));
+      }
       if (data.server_time) lastServerTime.current = data.server_time;
       if (!initialized.current) {
-        setHasMore(!!data.has_more);
+        const cachedCount = (getCachedMessagesSync(conversationId) || []).length;
+        setHasMore(!!data.has_more || cachedCount > PAGE_SIZE);
         if (data.initial_unread_count > 0) setInitialUnread(data.initial_unread_count);
       }
       const combined = [...(data.messages || []), ...(data.updates || [])];
@@ -211,18 +237,35 @@ export default function ChatScreen({ route, navigation }) {
     } catch {}
   }, [conversationId, applyIncoming]);
 
-  const loadOlder = async () => {
-    if (loadingOlder || !hasMore || !messages.length) return;
-    const oldest = messages.find((m) => m.id != null);
+  const loadOlder = useCallback(async () => {
+    if (!userScrolledRef.current || loadingOlderRef.current || !hasMore) return;
+    const current = messagesRef.current;
+    const oldest = current.find((m) => m.id != null);
     if (!oldest) return;
+
+    // 1) Reveal older messages from the local 40-message cache instantaneously (0 ms) before hitting the server.
+    const cached = getCachedMessagesSync(conversationId) || [];
+    const cachedOlder = cached.filter((m) => m.id != null && m.id < oldest.id);
+    if (cachedOlder.length > 0) {
+      const chunk = cachedOlder.slice(-PAGE_SIZE);
+      setMessages((old) => dedupeAndSortMessages(old, chunk));
+      return;
+    }
+
+    // 2) Fetch the next 20 older messages from the server.
+    loadingOlderRef.current = true;
     setLoadingOlder(true);
     try {
-      const data = await api(`/conversations/${conversationId}/messages/?before=${oldest.id}&limit=40`);
+      const data = await api(`/conversations/${conversationId}/messages/?before=${oldest.id}&limit=${PAGE_SIZE}`);
       setHasMore(!!data.has_more);
-      if (data.messages.length) await applyIncoming(data.messages, { playSound: false });
-    } catch {}
-    setLoadingOlder(false);
-  };
+      if (data.messages?.length) {
+        await applyIncoming(data.messages, { playSound: false, persistCache: false });
+      }
+    } catch {} finally {
+      loadingOlderRef.current = false;
+      setLoadingOlder(false);
+    }
+  }, [conversationId, hasMore, applyIncoming]);
 
   useEffect(() => {
     setOpenConversation(conversationId);
@@ -305,17 +348,34 @@ export default function ChatScreen({ route, navigation }) {
   };
 
   // ---- message actions ----
-  const reactToMessage = async (msg, emoji) => {
-    try {
-      const updated = await api(`/messages/${msg.id}/react/`, { method: "POST", body: { emoji } });
-      await applyIncoming([updated]);
-    } catch {}
-  };
+  const reactToMessage = useCallback(
+    async (msg, emoji) => {
+      try {
+        const updated = await api(`/messages/${msg.id}/react/`, { method: "POST", body: { emoji } });
+        await applyIncoming([updated]);
+      } catch {}
+    },
+    [applyIncoming]
+  );
 
-  const toggleSelect = (msg) => {
+  const toggleSelect = useCallback((msg) => {
     if (msg.id == null) return;
     setSelectedIds((old) => (old.includes(msg.id) ? old.filter((id) => id !== msg.id) : [...old, msg.id]));
-  };
+  }, []);
+
+  const handleSwipeReply = useCallback((m) => {
+    setEditing(null);
+    setReplyTo(m);
+    inputRef.current?.focus();
+  }, []);
+
+  const handleLongPress = useCallback(
+    (m) => {
+      if (selectedIdsRef.current.length > 0) toggleSelect(m);
+      else setMenuMsg(m);
+    },
+    [toggleSelect]
+  );
 
   const handleAction = async (action, msg) => {
     if (action === "reply") {
@@ -371,8 +431,8 @@ export default function ChatScreen({ route, navigation }) {
     } else if (action === "delete_me") {
       try {
         await api(`/messages/${msg.id}/?scope=me`, { method: "DELETE" });
-        const next = await removeCachedMessage(conversationId, msg.id);
-        setMessages(next);
+        await removeCachedMessage(conversationId, msg.id);
+        setMessages((old) => old.filter((m) => m.id !== msg.id));
       } catch (e) {
         Alert.alert("Oops", getErrorMessage(e));
       }
@@ -396,8 +456,8 @@ export default function ChatScreen({ route, navigation }) {
           for (const id of selectedIds) {
             try {
               await api(`/messages/${id}/?scope=me`, { method: "DELETE" });
-              const next = await removeCachedMessage(conversationId, id);
-              setMessages(next);
+              await removeCachedMessage(conversationId, id);
+              setMessages((old) => old.filter((m) => m.id !== id));
             } catch {}
           }
           setSelectedIds([]);
@@ -416,13 +476,13 @@ export default function ChatScreen({ route, navigation }) {
     setSelectedIds([]);
   };
 
-  const handleRetry = (item) => {
+  const handleRetry = useCallback((item) => {
     Alert.alert("Message failed to send", item.error || "Would you like to retry?", [
       { text: "Delete", style: "destructive", onPress: () => removeOutboxMessage(item.client_id) },
       { text: "Cancel", style: "cancel" },
       { text: "Retry", onPress: () => retryOutboxMessage(item.client_id) },
     ]);
-  };
+  }, []);
 
   const startCall = async (video) => {
     try {
@@ -718,8 +778,16 @@ export default function ChatScreen({ route, navigation }) {
           keyExtractor={(item) => item.key}
           contentContainerStyle={{ paddingVertical: 8 }}
           keyboardShouldPersistTaps="handled"
+          initialNumToRender={16}
+          maxToRenderPerBatch={10}
+          updateCellsBatchingPeriod={40}
+          windowSize={7}
+          removeClippedSubviews={Platform.OS === "android"}
           onEndReached={loadOlder}
-          onEndReachedThreshold={0.25}
+          onEndReachedThreshold={0.35}
+          onScrollBeginDrag={() => {
+            userScrolledRef.current = true;
+          }}
           onContentSizeChange={() => {
             if (justSent.current) {
               justSent.current = false;
@@ -728,11 +796,16 @@ export default function ChatScreen({ route, navigation }) {
           }}
           onScrollToIndexFailed={() => {}}
           onScroll={(e) => {
-            const y = e.nativeEvent.contentOffset.y;
+            const { contentOffset, layoutMeasurement, contentSize } = e.nativeEvent;
+            const y = contentOffset.y;
+            if (y > 40) userScrolledRef.current = true;
             const atBottom = y < 160;
             nearBottom.current = atBottom;
             setShowScrollBtn(!atBottom);
             if (atBottom && newBelowCount > 0) setNewBelowCount(0);
+            if (userScrolledRef.current && contentSize.height > 0 && y + layoutMeasurement.height >= contentSize.height - 240) {
+              loadOlder();
+            }
           }}
           scrollEventThrottle={100}
           renderItem={({ item }) => {
@@ -750,12 +823,8 @@ export default function ChatScreen({ route, navigation }) {
                 searchQuery={searchOpen ? searchQuery.trim() : ""}
                 onOpenImage={setBigImage}
                 onRetry={handleRetry}
-                onSwipeReply={(m) => {
-                  setEditing(null);
-                  setReplyTo(m);
-                  inputRef.current?.focus();
-                }}
-                onLongPress={(m) => (selectedIds.length > 0 ? toggleSelect(m) : setMenuMsg(m))}
+                onSwipeReply={handleSwipeReply}
+                onLongPress={handleLongPress}
                 onToggleSelect={toggleSelect}
                 onPressQuote={jumpToMessage}
                 onPressReaction={reactToMessage}
@@ -767,6 +836,8 @@ export default function ChatScreen({ route, navigation }) {
               <ActivityIndicator color={c.primary} style={{ marginVertical: 14 }} />
             ) : listItems.length === 0 ? (
               <Text style={{ color: c.subtext, textAlign: "center", marginVertical: 30 }}>Say hello to {other.name} 👋</Text>
+            ) : !hasMore ? (
+              <Text style={{ color: c.subtext, fontSize: 12, textAlign: "center", marginVertical: 14 }}>Beginning of conversation</Text>
             ) : null
           }
         />

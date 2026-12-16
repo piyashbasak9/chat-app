@@ -24,7 +24,7 @@ from .push import notify
 from .serializers import MessageSerializer
 
 MAX_UPLOAD_MB = 10
-PAGE_SIZE = 40
+PAGE_SIZE = 20
 MAX_PAGE_SIZE = 100
 EDIT_WINDOW_MINUTES = 15
 TYPING_TTL_SECONDS = 6
@@ -167,8 +167,7 @@ class MessageListView(APIView):
         return get_object_or_404(Conversation.for_user(request.user), pk=pk)
 
     def get(self, request, pk):
-        """Messages with incremental polling (?after=), pagination (?before=&limit=), and in-chat search (?search=)."""
-        expire_missed_calls(request.user)
+        """Messages with incremental polling (?after=), fast pagination (?before=&limit=), and in-chat search (?search=)."""
         chat = self.get_chat(request, pk)
         me = request.user
         visible = chat.messages.exclude(deleted_for=me).select_related("sender", "reply_to", "reply_to__sender").prefetch_related("reactions")
@@ -178,11 +177,24 @@ class MessageListView(APIView):
             found = list(visible.filter(deleted_for_everyone=False, text__icontains=search).order_by("-id")[:50])
             return Response({"messages": serialize_messages(reversed(found), request)})
 
-        after = request.query_params.get("after", "")
-        before = request.query_params.get("before", "")
-        since = request.query_params.get("since", "")
         raw_limit = request.query_params.get("limit", "")
         limit = min(int(raw_limit), MAX_PAGE_SIZE) if raw_limit.isdigit() and int(raw_limit) > 0 else PAGE_SIZE
+
+        # Fast read-only path when scrolling up to load older pages: skip unrelated write/metadata queries.
+        before = request.query_params.get("before", "")
+        if before.isdigit():
+            chunk = list(visible.filter(id__lt=int(before)).order_by("-id")[: limit + 1])
+            has_more = len(chunk) > limit
+            return Response(
+                {
+                    "messages": serialize_messages(reversed(chunk[:limit]), request),
+                    "has_more": has_more,
+                }
+            )
+
+        expire_missed_calls(me)
+        after = request.query_params.get("after", "")
+        since = request.query_params.get("since", "")
 
         initial_unread = visible.filter(read_at=None).exclude(sender=me).count()
         has_more = False
@@ -194,10 +206,6 @@ class MessageListView(APIView):
                 dt = parse_datetime(since)
                 if dt:
                     updates = list(visible.filter(id__lte=int(after), updated_at__gt=dt)[:50])
-        elif before.isdigit():
-            chunk = list(visible.filter(id__lt=int(before)).order_by("-id")[: limit + 1])
-            has_more = len(chunk) > limit
-            messages = list(reversed(chunk[:limit]))
         else:
             chunk = list(visible.order_by("-id")[: limit + 1])
             has_more = len(chunk) > limit

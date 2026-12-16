@@ -2,7 +2,7 @@
 import { Ionicons } from "@expo/vector-icons";
 import { createAudioPlayer, setAudioModeAsync } from "expo-audio";
 import { File, Paths } from "expo-file-system";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Animated, FlatList, Image, Modal, PanResponder, Pressable, ScrollView, Text, View } from "react-native";
 import { api } from "../api";
 import { haptic } from "../sounds";
@@ -167,7 +167,7 @@ export function StatusTick({ status, color, seenColor = "#8FD3FF", dangerColor =
   return <Text style={{ color, fontSize: 11, marginLeft: 4 }}>✓</Text>;
 }
 
-export function DateSeparator({ label }) {
+export const DateSeparator = memo(function DateSeparator({ label }) {
   const { c } = useTheme();
   return (
     <View style={{ alignItems: "center", marginVertical: 10 }}>
@@ -176,9 +176,9 @@ export function DateSeparator({ label }) {
       </View>
     </View>
   );
-}
+});
 
-export function UnreadDivider({ count }) {
+export const UnreadDivider = memo(function UnreadDivider({ count }) {
   const { c } = useTheme();
   return (
     <View style={{ alignItems: "center", marginVertical: 10, paddingVertical: 5, backgroundColor: c.card }}>
@@ -187,9 +187,9 @@ export function UnreadDivider({ count }) {
       </Text>
     </View>
   );
-}
+});
 
-export function MessageBubble({
+export const MessageBubble = memo(function MessageBubble({
   message,
   mine,
   status,
@@ -214,10 +214,12 @@ export function MessageBubble({
 
   const translateX = useRef(new Animated.Value(0)).current;
   const triggered = useRef(false);
+  const latestRef = useRef({ selectionMode, deleted, message, onSwipeReply });
+  latestRef.current = { selectionMode, deleted, message, onSwipeReply };
 
   const pan = useRef(
     PanResponder.create({
-      onMoveShouldSetPanResponder: (_, g) => !selectionMode && !deleted && g.dx > 14 && Math.abs(g.dy) < 16,
+      onMoveShouldSetPanResponder: (_, g) => !latestRef.current.selectionMode && !latestRef.current.deleted && g.dx > 14 && Math.abs(g.dy) < 16,
       onPanResponderMove: (_, g) => {
         const dx = Math.max(0, Math.min(68, g.dx));
         translateX.setValue(dx);
@@ -227,7 +229,7 @@ export function MessageBubble({
         }
       },
       onPanResponderRelease: (_, g) => {
-        if (g.dx >= 48 && !deleted) onSwipeReply?.(message);
+        if (g.dx >= 48 && !latestRef.current.deleted) latestRef.current.onSwipeReply?.(latestRef.current.message);
         triggered.current = false;
         Animated.spring(translateX, { toValue: 0, useNativeDriver: true, bounciness: 6 }).start();
       },
@@ -369,7 +371,7 @@ export function MessageBubble({
       </Animated.View>
     </View>
   );
-}
+});
 
 export function MessageActionModal({ message, mine, onClose, onAction, onReact }) {
   const { c } = useTheme();

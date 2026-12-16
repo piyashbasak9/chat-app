@@ -54,6 +54,9 @@ class Message(models.Model):
 
     class Meta:
         ordering = ["created_at", "id"]
+        indexes = [
+            models.Index(fields=["conversation", "-id"]),
+        ]
         constraints = [
             models.UniqueConstraint(
                 fields=["conversation", "sender", "client_id"],

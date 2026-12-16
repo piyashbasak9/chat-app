@@ -82,6 +82,8 @@ export async function saveCachedChats(chats) {
   } catch {}
 }
 
+const CACHE_MESSAGES_LIMIT = 40;
+
 export function getCachedMessagesSync(conversationId) {
   return mem.messages[conversationId] || null;
 }
@@ -91,7 +93,13 @@ export async function loadCachedMessages(conversationId) {
   try {
     const raw = await AsyncStorage.getItem(KEYS.msgPrefix + conversationId);
     if (raw) {
-      mem.messages[conversationId] = JSON.parse(raw);
+      const parsed = JSON.parse(raw);
+      // Keep only the latest 40 messages cached on disk so opening a chat stays fast and lightweight.
+      const trimmed = Array.isArray(parsed) && parsed.length > CACHE_MESSAGES_LIMIT ? parsed.slice(-CACHE_MESSAGES_LIMIT) : parsed;
+      mem.messages[conversationId] = trimmed;
+      if (Array.isArray(parsed) && parsed.length > CACHE_MESSAGES_LIMIT) {
+        AsyncStorage.setItem(KEYS.msgPrefix + conversationId, JSON.stringify(trimmed)).catch(() => {});
+      }
       return mem.messages[conversationId];
     }
   } catch {}
@@ -101,8 +109,8 @@ export async function loadCachedMessages(conversationId) {
 export async function mergeCachedMessages(conversationId, incoming) {
   const prev = mem.messages[conversationId] || (await loadCachedMessages(conversationId));
   const next = dedupeAndSortMessages(prev, incoming);
-  // Keep up to the most recent 500 messages cached per conversation on disk.
-  const trimmed = next.length > 500 ? next.slice(-500) : next;
+  // Persist only the most recent 40 messages per conversation for instant startup without AsyncStorage bloat.
+  const trimmed = next.length > CACHE_MESSAGES_LIMIT ? next.slice(-CACHE_MESSAGES_LIMIT) : next;
   mem.messages[conversationId] = trimmed;
   try {
     await AsyncStorage.setItem(KEYS.msgPrefix + conversationId, JSON.stringify(trimmed));
